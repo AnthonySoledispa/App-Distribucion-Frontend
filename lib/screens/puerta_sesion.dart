@@ -41,6 +41,16 @@ class _PuertaSesionState extends State<PuertaSesion> {
 
   void _alCambiar() {
     final c = _controlador!;
+    if (c.estado != EstadoSesion.autenticado) {
+      // Sesión terminada (vencida, cerrada o inactividad) con una pantalla
+      // abierta encima (p. ej. el detalle de una entrega): se cierran para que
+      // se vea el login. Tras el cuadro actual, cuando los diálogos que se
+      // cierran solos ya lo hicieron.
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted || _controlador?.estado == EstadoSesion.autenticado) return;
+        _claveNavegador.currentState?.popUntil((r) => r.isFirst);
+      });
+    }
     final debeMostrar =
         c.mostrarAviso && c.estado == EstadoSesion.autenticado;
     if (debeMostrar && !_dialogoAbierto) {

@@ -1,0 +1,590 @@
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
+
+import '../config/tema.dart';
+import '../models/api_error.dart';
+import '../models/entrega.dart';
+import '../services/entregas_servicio.dart';
+import '../services/formato.dart';
+import '../services/mensajes.dart';
+import '../services/ruta_controlador.dart';
+import '../widgets/mensaje_alerta.dart';
+import '../widgets/tarjeta_entrega.dart';
+
+/// Detalle de una entrega con la nota completa (RF-38) y "Confirmar entrega"
+/// (RF-37). Requiere un [RutaControlador] en el árbol (el de Mi ruta de hoy):
+/// la confirmación pasa por él para no enviarse dos veces y para recargar la
+/// lista. Al confirmar, cierra la pantalla devolviendo el texto de éxito.
+///
+/// No muestra saldo ni crédito de la tienda (el backend tampoco los envía).
+class EntregaDetallePantalla extends StatefulWidget {
+  const EntregaDetallePantalla({super.key, required this.pedidoId});
+
+  final int pedidoId;
+
+  @override
+  State<EntregaDetallePantalla> createState() => _EntregaDetallePantallaState();
+}
+
+class _EntregaDetallePantallaState extends State<EntregaDetallePantalla> {
+  // Vive con la pantalla: lo escrito no se pierde si el diálogo se cierra o
+  // si la confirmación falla.
+  final _observacion = TextEditingController();
+  final _desplazamiento = ScrollController();
+
+  NotaEntrega? _nota;
+  String? _error;
+  bool _errorEsDefinitivo = false;
+  String? _aviso;
+  bool _cargando = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _cargar();
+  }
+
+  @override
+  void dispose() {
+    _observacion.dispose();
+    _desplazamiento.dispose();
+    super.dispose();
+  }
+
+  Future<void> _cargar() async {
+    if (_cargando) return;
+    setState(() => _cargando = true);
+    try {
+      final n = await context.read<EntregasServicio>().detalle(widget.pedidoId);
+      if (!mounted) return;
+      setState(() {
+        _nota = n;
+        _error = null;
+      });
+    } on ApiError catch (e) {
+      if (!mounted || e.esSesionInvalida) return; // La puerta lleva al login.
+      setState(() {
+        _error = Mensajes.deError(e);
+        _errorEsDefinitivo = e.codigo == 'ENTREGA_NO_ENCONTRADA';
+        if (_errorEsDefinitivo) {
+          // Ya no es suya: no se siguen mostrando sus datos.
+          _nota = null;
+          _aviso = null;
+        }
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _error = Mensajes.inesperado);
+    } finally {
+      if (mounted) setState(() => _cargando = false);
+    }
+  }
+
+  Future<void> _abrirConfirmacion(NotaEntrega n) async {
+    final ruta = context.read<RutaControlador>();
+    final r = await showDialog<ResultadoConfirmacion>(
+      context: context,
+      barrierDismissible: false,
+      useRootNavigator: false,
+      builder: (_) => ChangeNotifierProvider<RutaControlador>.value(
+        value: ruta,
+        child: DialogoConfirmarEntrega(nota: n, observacion: _observacion),
+      ),
+    );
+    if (!mounted || r == null) return;
+    if (r.exito) {
+      Navigator.of(context).pop(r.mensaje);
+      return;
+    }
+    if (r.desactualizada) {
+      // Ya entregada, ya no asignada o para otro día: se muestra el motivo y
+      // se vuelve a pedir la entrega (la lista ya se está recargando).
+      setState(() => _aviso = r.mensaje);
+      _subirAlInicio();
+      await _cargar();
+      _subirAlInicio();
+    }
+  }
+
+  /// El aviso aparece arriba: se sube para que se vea (el usuario estaba
+  /// abajo, junto al botón).
+  void _subirAlInicio() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _desplazamiento.hasClients) {
+        _desplazamiento.animateTo(0, duration: const Duration(milliseconds: 250), curve: Curves.easeOut);
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final n = _nota;
+    return Scaffold(
+      appBar: AppBar(title: Text(n == null ? 'Entrega' : 'Entrega ${n.numero}')),
+      body: SafeArea(child: _cuerpo(n)),
+    );
+  }
+
+  Widget _cuerpo(NotaEntrega? n) {
+    if (n == null && _cargando) {
+      return Center(
+        child: Semantics(
+          label: 'Cargando la entrega',
+          child: const CircularProgressIndicator(),
+        ),
+      );
+    }
+    if (n == null) {
+      return ListView(
+        padding: const EdgeInsets.all(20),
+        children: [
+          MensajeAlerta.error(_error ?? Mensajes.inesperado),
+          const SizedBox(height: 16),
+          if (!_errorEsDefinitivo) ...[
+            _BotonAncho(
+              texto: 'Reintentar',
+              icono: Icons.refresh,
+              alPresionar: _cargando ? null : _cargar,
+              principal: false,
+            ),
+            const SizedBox(height: 12),
+          ],
+          _BotonAncho(
+            texto: 'Volver a Mi ruta',
+            icono: Icons.arrow_back,
+            alPresionar: () => Navigator.of(context).pop(),
+            principal: false,
+          ),
+        ],
+      );
+    }
+
+    return RefreshIndicator(
+      onRefresh: _cargar,
+      child: ListView(
+        controller: _desplazamiento,
+        physics: const AlwaysScrollableScrollPhysics(),
+        padding: const EdgeInsets.all(20),
+        children: [
+          if (_aviso != null) ...[
+            MensajeAlerta.error(_aviso!),
+            const SizedBox(height: 16),
+          ],
+          if (_error != null && _error != _aviso) ...[
+            MensajeAlerta.error(_error!),
+            const SizedBox(height: 16),
+          ],
+          _Cabecera(nota: n),
+          const SizedBox(height: 16),
+          _Seccion(titulo: 'Tienda', hijos: _datosTienda(n)),
+          const SizedBox(height: 16),
+          _Seccion(titulo: 'Productos', hijos: [_Lineas(nota: n)]),
+          const SizedBox(height: 20),
+          _Accion(nota: n, alConfirmar: () => _abrirConfirmacion(n)),
+        ],
+      ),
+    );
+  }
+
+  List<Widget> _datosTienda(NotaEntrega n) => [
+    _Dato(icono: Icons.storefront_outlined, etiqueta: 'Tienda', valor: n.clienteNombre),
+    if (n.contacto != null)
+      _Dato(icono: Icons.person_outline, etiqueta: 'Contacto', valor: n.contacto!),
+    if (n.telefono != null)
+      _Dato(icono: Icons.phone_outlined, etiqueta: 'Teléfono', valor: n.telefono!, copiable: true),
+    if (n.direccion != null)
+      _Dato(icono: Icons.place_outlined, etiqueta: 'Dirección', valor: n.direccion!),
+  ];
+}
+
+String textoFormaPago(String tipo) => switch (tipo) {
+  'contado' => 'Contado',
+  'credito' => 'Crédito',
+  _ => tipo,
+};
+
+/// Número NE, pedido, estado, fecha, ruta y total con forma de pago.
+class _Cabecera extends StatelessWidget {
+  const _Cabecera({required this.nota});
+
+  final NotaEntrega nota;
+
+  @override
+  Widget build(BuildContext context) {
+    final n = nota;
+    final etiquetas = [
+      if (n.entregada) 'Entregado' else if (n.estado == EstadoEntrega.despachado) 'Despachado' else n.estado,
+      if (n.atrasada && !n.entregada) 'Atrasada · del ${Formato.fechaCorta(n.fechaEntrega)}',
+    ];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Semantics(
+          header: true,
+          child: Text('Nota de entrega ${n.notaNumero}', style: EstilosTexto.titulo(tamano: 24)),
+        ),
+        const SizedBox(height: 4),
+        Text(
+          'Pedido ${n.numero} · Entrega del ${Formato.fechaCorta(n.fechaEntrega)} · ${n.rutaNombre}',
+          style: EstilosTexto.cuerpo(tamano: 14),
+        ),
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [for (final t in etiquetas) EtiquetaEstado(texto: t)],
+        ),
+        const SizedBox(height: 14),
+        Semantics(
+          container: true,
+          label: 'Total ${Formato.dinero(n.total)}, forma de pago ${textoFormaPago(n.tipoPago)}',
+          excludeSemantics: true,
+          child: Wrap(
+            spacing: 16,
+            runSpacing: 4,
+            crossAxisAlignment: WrapCrossAlignment.end,
+            children: [
+              Text('Total ${Formato.dinero(n.total)}', style: EstilosTexto.titulo(tamano: 26)),
+              Text(
+                'Forma de pago: ${textoFormaPago(n.tipoPago)}',
+                style: EstilosTexto.cuerpo(negrita: true),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _Seccion extends StatelessWidget {
+  const _Seccion({required this.titulo, required this.hijos});
+
+  final String titulo;
+  final List<Widget> hijos;
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      margin: EdgeInsets.zero,
+      color: Colors.white,
+      elevation: 0,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: ColoresDistriGO.texto.withValues(alpha: 0.12)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 8),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Semantics(header: true, child: Text(titulo, style: EstilosTexto.titulo(tamano: 18))),
+            const SizedBox(height: 6),
+            ...hijos,
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Fila "etiqueta: valor" de al menos 48 dp. El teléfono se puede copiar con
+/// un toque largo (sin paquetes nuevos para llamar).
+class _Dato extends StatelessWidget {
+  const _Dato({
+    required this.icono,
+    required this.etiqueta,
+    required this.valor,
+    this.copiable = false,
+  });
+
+  final IconData icono;
+  final String etiqueta;
+  final String valor;
+  final bool copiable;
+
+  Future<void> _copiar(BuildContext context) async {
+    await Clipboard.setData(ClipboardData(text: valor));
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('Teléfono copiado.')),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final fila = ConstrainedBox(
+      constraints: const BoxConstraints(minHeight: 48),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(icono, size: 22, color: ColoresDistriGO.texto.withValues(alpha: 0.7)),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    etiqueta,
+                    style: EstilosTexto.cuerpo(
+                      tamano: 13,
+                      color: ColoresDistriGO.texto.withValues(alpha: 0.75),
+                    ),
+                  ),
+                  Text(valor, style: EstilosTexto.cuerpo(negrita: true)),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+    return Semantics(
+      container: true,
+      label: '$etiqueta: $valor',
+      hint: copiable ? 'Mantenga presionado para copiar' : null,
+      excludeSemantics: true,
+      child: copiable
+          ? InkWell(onLongPress: () => _copiar(context), child: fila)
+          : fila,
+    );
+  }
+}
+
+/// Líneas con cantidad, precio y subtotal, y el total al final.
+class _Lineas extends StatelessWidget {
+  const _Lineas({required this.nota});
+
+  final NotaEntrega nota;
+
+  @override
+  Widget build(BuildContext context) {
+    final suave = ColoresDistriGO.texto.withValues(alpha: 0.75);
+    return Column(
+      children: [
+        for (final l in nota.lineas)
+          Semantics(
+            container: true,
+            label: '${l.productoNombre}, ${Formato.cantidad(l.cantidad)} ${l.unidadAbreviatura} '
+                'a ${Formato.dinero(l.precioUnitario)}, subtotal ${Formato.dinero(l.subtotal)}',
+            excludeSemantics: true,
+            child: Container(
+              constraints: const BoxConstraints(minHeight: 48),
+              padding: const EdgeInsets.symmetric(vertical: 8),
+              decoration: BoxDecoration(
+                border: Border(
+                  bottom: BorderSide(color: ColoresDistriGO.texto.withValues(alpha: 0.08)),
+                ),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(l.productoNombre, style: EstilosTexto.cuerpo(negrita: true)),
+                        Text(
+                          '${Formato.cantidad(l.cantidad)} ${l.unidadAbreviatura} × ${Formato.dinero(l.precioUnitario)}',
+                          style: EstilosTexto.cuerpo(tamano: 14, color: suave),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Text(Formato.dinero(l.subtotal), style: EstilosTexto.cuerpo(negrita: true)),
+                ],
+              ),
+            ),
+          ),
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 10),
+          child: Row(
+            children: [
+              Expanded(child: Text('Total', style: EstilosTexto.cuerpo(negrita: true))),
+              Text(Formato.dinero(nota.total), style: EstilosTexto.cuerpo(tamano: 18, negrita: true)),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// "Confirmar entrega" solo si el backend dice que es confirmable; si no, el
+/// motivo con los textos de ENTREGA_*.
+class _Accion extends StatelessWidget {
+  const _Accion({required this.nota, required this.alConfirmar});
+
+  final NotaEntrega nota;
+  final VoidCallback alConfirmar;
+
+  @override
+  Widget build(BuildContext context) {
+    final n = nota;
+    if (n.confirmable) {
+      final enviando = context.select<RutaControlador, bool>((c) => c.estaConfirmando(n.pedidoId));
+      return _BotonAncho(
+        texto: enviando ? 'Confirmando…' : 'Confirmar entrega',
+        icono: Icons.check_circle_outline,
+        alPresionar: enviando ? null : alConfirmar,
+      );
+    }
+    if (n.entregada) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          MensajeAlerta.info(Mensajes.entregaYaConfirmada),
+          if (n.entregadoEn != null) ...[
+            const SizedBox(height: 8),
+            Text(
+              'Entregado el ${Formato.fechaHora(n.entregadoEn!)}',
+              style: EstilosTexto.cuerpo(negrita: true),
+            ),
+          ],
+        ],
+      );
+    }
+    return MensajeAlerta.info(
+      n.estado == EstadoEntrega.despachado ? Mensajes.entregaFutura : Mensajes.entregaNoConfirmable,
+    );
+  }
+}
+
+class _BotonAncho extends StatelessWidget {
+  const _BotonAncho({
+    required this.texto,
+    required this.icono,
+    required this.alPresionar,
+    this.principal = true,
+  });
+
+  final String texto;
+  final IconData icono;
+  final VoidCallback? alPresionar;
+  final bool principal;
+
+  @override
+  Widget build(BuildContext context) {
+    final contenido = Row(
+      mainAxisAlignment: MainAxisAlignment.center,
+      children: [
+        Icon(icono),
+        const SizedBox(width: 8),
+        Flexible(child: Text(texto, textAlign: TextAlign.center)),
+      ],
+    );
+    return ConstrainedBox(
+      // 52 px de alto como mínimo; crece si la letra es grande.
+      constraints: const BoxConstraints(minHeight: 52, minWidth: double.infinity),
+      child: principal
+          ? FilledButton(onPressed: alPresionar, child: contenido)
+          : OutlinedButton(onPressed: alPresionar, child: contenido),
+    );
+  }
+}
+
+/// Diálogo "¿Confirmar la entrega?" con observación opcional (≤ 255, con
+/// contador). Mientras se envía no se puede cerrar ni volver a confirmar. Si
+/// falla por red u otro motivo, muestra el error y conserva lo escrito.
+class DialogoConfirmarEntrega extends StatefulWidget {
+  const DialogoConfirmarEntrega({super.key, required this.nota, required this.observacion});
+
+  final NotaEntrega nota;
+  final TextEditingController observacion;
+
+  @override
+  State<DialogoConfirmarEntrega> createState() => _DialogoConfirmarEntregaState();
+}
+
+class _DialogoConfirmarEntregaState extends State<DialogoConfirmarEntrega> {
+  bool _enviando = false;
+  String? _error;
+
+  Future<void> _confirmar() async {
+    if (_enviando) return;
+    setState(() {
+      _enviando = true;
+      _error = null;
+    });
+    final r = await context.read<RutaControlador>().confirmar(
+      widget.nota.pedidoId,
+      observacion: widget.observacion.text,
+    );
+    if (!mounted) return;
+    // Éxito, datos desactualizados o sesión vencida (mensaje null): lo
+    // resuelve la pantalla. Otro error: se queda abierto con el texto.
+    if (r.exito || r.desactualizada || r.mensaje == null) {
+      Navigator.of(context).pop(r);
+      return;
+    }
+    setState(() {
+      _enviando = false;
+      _error = r.mensaje;
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final n = widget.nota;
+    return PopScope(
+      canPop: !_enviando,
+      child: AlertDialog(
+        title: const Text('¿Confirmar la entrega?'),
+        scrollable: true,
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              '${n.clienteNombre} · ${n.numero} · ${Formato.dinero(n.total)}',
+              style: EstilosTexto.cuerpo(negrita: true),
+            ),
+            const SizedBox(height: 16),
+            TextField(
+              controller: widget.observacion,
+              enabled: !_enviando,
+              maxLength: EntregasServicio.maxObservacion,
+              maxLengthEnforcement: MaxLengthEnforcement.enforced,
+              minLines: 2,
+              maxLines: 4,
+              textCapitalization: TextCapitalization.sentences,
+              decoration: const InputDecoration(
+                labelText: 'Observación (opcional)',
+                hintText: 'Ej.: recibió el encargado',
+              ),
+            ),
+            if (_error != null) ...[
+              const SizedBox(height: 8),
+              MensajeAlerta.error(_error!),
+            ],
+          ],
+        ),
+        actions: [
+          TextButton(
+            style: TextButton.styleFrom(minimumSize: const Size(48, 48)),
+            onPressed: _enviando ? null : () => Navigator.of(context).pop(),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(minimumSize: const Size(48, 48)),
+            onPressed: _enviando ? null : _confirmar,
+            child: _enviando
+                ? Semantics(
+                    label: 'Enviando confirmación',
+                    child: const SizedBox(
+                      width: 20,
+                      height: 20,
+                      child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white),
+                    ),
+                  )
+                : const Text('Confirmar'),
+          ),
+        ],
+      ),
+    );
+  }
+}

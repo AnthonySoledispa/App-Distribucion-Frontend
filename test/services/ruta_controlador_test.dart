@@ -237,6 +237,7 @@ void main() {
       final r = await c.confirmar(11);
       expect(r.exito, isFalse);
       expect(r.mensaje, 'Esta entrega ya estaba confirmada.');
+      expect(r.desactualizada, isTrue);
       await vaciar();
       expect(srv.llamadasRuta, 2);
     });
@@ -245,6 +246,7 @@ void main() {
       srv.respuestaConfirmar = (_) => throw const ApiError(estado: 404, codigo: 'ENTREGA_NO_ENCONTRADA');
       final r = await c.confirmar(11);
       expect(r.mensaje, 'Esta entrega ya no está asignada a usted.');
+      expect(r.desactualizada, isTrue);
       await vaciar();
       expect(srv.llamadasRuta, 2);
     });
@@ -254,6 +256,7 @@ void main() {
       final r = await c.confirmar(11);
       expect(r.exito, isFalse);
       expect(r.mensaje, startsWith('No se pudo conectar'));
+      expect(r.desactualizada, isFalse, reason: 'sin red no cambia nada en el servidor');
       await vaciar();
       expect(srv.llamadasRuta, 1);
       expect(c.estaConfirmando(11), isFalse);

@@ -9,30 +9,44 @@ import '../services/ruta_controlador.dart';
 import '../services/sesion_controlador.dart';
 import '../widgets/mensaje_alerta.dart';
 import '../widgets/tarjeta_entrega.dart';
+import 'entrega_detalle_pantalla.dart';
 
 /// "Mi ruta de hoy" (RF-36): entregas de hoy y atrasadas, tal como las envía el
 /// backend. El controlador vive con la pantalla: al cerrar sesión se descarta
 /// y al volver a entrar se crea otro (sin datos del repartidor anterior).
 class MiRutaPantalla extends StatelessWidget {
-  const MiRutaPantalla({super.key, this.alAbrirEntrega});
-
-  /// Se llama al tocar una entrega (el detalle llega en F4).
-  final void Function(BuildContext context, int pedidoId)? alAbrirEntrega;
+  const MiRutaPantalla({super.key});
 
   @override
   Widget build(BuildContext context) {
     return ChangeNotifierProvider<RutaControlador>(
       create: (ctx) =>
           RutaControlador(servicio: ctx.read<EntregasServicio>())..cargar(),
-      child: _ContenidoMiRuta(alAbrirEntrega: alAbrirEntrega),
+      child: const _ContenidoMiRuta(),
     );
   }
 }
 
 class _ContenidoMiRuta extends StatelessWidget {
-  const _ContenidoMiRuta({this.alAbrirEntrega});
+  const _ContenidoMiRuta();
 
-  final void Function(BuildContext context, int pedidoId)? alAbrirEntrega;
+  /// Abre el detalle compartiendo este RutaControlador. Si se confirmó,
+  /// vuelve aquí con el texto de éxito (la lista ya se está recargando).
+  Future<void> _abrirEntrega(BuildContext context, int pedidoId) async {
+    final ruta = context.read<RutaControlador>();
+    final mensaje = await Navigator.of(context).push<String>(
+      MaterialPageRoute(
+        builder: (_) => ChangeNotifierProvider<RutaControlador>.value(
+          value: ruta,
+          child: EntregaDetallePantalla(pedidoId: pedidoId),
+        ),
+      ),
+    );
+    if (mensaje == null || !context.mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(mensaje)));
+  }
 
   Future<void> _confirmarSalida(BuildContext context) {
     return showDialog<void>(
@@ -111,9 +125,7 @@ class _ContenidoMiRuta extends StatelessWidget {
             for (final e in r.entregas) ...[
               TarjetaEntrega(
                 entrega: e,
-                alTocar: alAbrirEntrega == null
-                    ? null
-                    : () => alAbrirEntrega!(context, e.pedidoId),
+                alTocar: () => _abrirEntrega(context, e.pedidoId),
               ),
               const SizedBox(height: 12),
             ],

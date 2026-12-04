@@ -34,7 +34,12 @@ enum EstadoRuta {
 
 /// Resultado de confirmar una entrega, listo para mostrar en un SnackBar.
 class ResultadoConfirmacion {
-  const ResultadoConfirmacion._({required this.exito, this.mensaje, this.nota});
+  const ResultadoConfirmacion._({
+    required this.exito,
+    this.mensaje,
+    this.nota,
+    this.desactualizada = false,
+  });
 
   /// Confirmada en esta petición.
   final bool exito;
@@ -44,6 +49,10 @@ class ResultadoConfirmacion {
 
   /// Nota actualizada (solo si [exito]).
   final NotaEntrega? nota;
+
+  /// La entrega cambió en el servidor (ya entregada, ya no asignada o para
+  /// otro día): hay que volver a pedir sus datos.
+  final bool desactualizada;
 }
 
 /// Estado de "Mi ruta de hoy".
@@ -197,12 +206,15 @@ class RutaControlador extends ChangeNotifier {
       }
       // Ya entregada, ya no asignada o fuera de fecha: la lista está
       // desactualizada, se recarga para mostrar el estado real.
-      if (e.codigo == 'ENTREGA_NO_CONFIRMABLE' ||
+      final desactualizada = e.codigo == 'ENTREGA_NO_CONFIRMABLE' ||
           e.codigo == 'ENTREGA_NO_ENCONTRADA' ||
-          e.codigo == 'ENTREGA_FUTURA') {
-        unawaited(_recargarDespues());
-      }
-      return ResultadoConfirmacion._(exito: false, mensaje: Mensajes.deError(e));
+          e.codigo == 'ENTREGA_FUTURA';
+      if (desactualizada) unawaited(_recargarDespues());
+      return ResultadoConfirmacion._(
+        exito: false,
+        mensaje: Mensajes.deError(e),
+        desactualizada: desactualizada,
+      );
     } catch (_) {
       return const ResultadoConfirmacion._(exito: false, mensaje: Mensajes.inesperado);
     }

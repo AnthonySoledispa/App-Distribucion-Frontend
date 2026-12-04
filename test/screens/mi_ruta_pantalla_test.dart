@@ -50,7 +50,9 @@ void main() {
 
   testWidgets('W12: 3 entregas -> "1 de 3 entregadas", fecha, ruta y chips con texto', (t) async {
     final srv = conRuta(() => ruta());
-    final e = await conSesion(t, entregas: srv);
+    // Pantalla alta: esta prueba revisa contenido y orden de las 3 tarjetas
+    // (los tamaños pequeños se prueban en W19).
+    final e = await conSesion(t, entregas: srv, h: 1400);
     await t.pump();
 
     expect(find.text('Entregas del 03/12/2026'), findsOneWidget);

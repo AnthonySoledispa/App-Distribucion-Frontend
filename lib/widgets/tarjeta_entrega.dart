@@ -63,21 +63,11 @@ class TarjetaEntrega extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Expanded(
-                        child: Text(
-                          e.clienteNombre,
-                          style: EstilosTexto.cuerpo(tamano: 17, negrita: true),
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Text(
-                        Formato.dinero(e.total),
-                        style: EstilosTexto.cuerpo(tamano: 17, negrita: true),
-                      ),
-                    ],
+                  // El nombre usa todo el ancho: con letra grande no queda
+                  // apretado al lado del total.
+                  Text(
+                    e.clienteNombre,
+                    style: EstilosTexto.cuerpo(tamano: 17, negrita: true),
                   ),
                   if (e.direccion != null) ...[
                     const SizedBox(height: 4),
@@ -100,12 +90,24 @@ class TarjetaEntrega extends StatelessWidget {
                     ),
                   ],
                   const SizedBox(height: 4),
-                  Text(
-                    '${e.numero} · $productos',
-                    style: EstilosTexto.cuerpo(
-                      tamano: 14,
-                      color: ColoresDistriGO.texto.withValues(alpha: 0.75),
-                    ),
+                  Wrap(
+                    alignment: WrapAlignment.spaceBetween,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    spacing: 12,
+                    runSpacing: 2,
+                    children: [
+                      Text(
+                        '${e.numero} · $productos',
+                        style: EstilosTexto.cuerpo(
+                          tamano: 14,
+                          color: ColoresDistriGO.texto.withValues(alpha: 0.75),
+                        ),
+                      ),
+                      Text(
+                        Formato.dinero(e.total),
+                        style: EstilosTexto.cuerpo(tamano: 17, negrita: true),
+                      ),
+                    ],
                   ),
                   if (e.entregada && e.entregadoEn != null) ...[
                     const SizedBox(height: 4),
