@@ -37,11 +37,15 @@ class TarjetaEntrega extends StatelessWidget {
 
     return Semantics(
       button: alTocar != null,
+      // El lector de pantalla oye lo mismo que se ve en la tarjeta.
       label: [
         e.clienteNombre,
+        if (e.direccion != null) e.direccion!,
         ...etiquetas,
         e.numero,
         'Total ${Formato.dinero(e.total)}',
+        if (e.entregada && e.entregadoEn != null)
+          'Entregado el ${Formato.fechaHora(e.entregadoEn!)}',
       ].join(', '),
       excludeSemantics: true,
       // excludeSemantics descarta la acción del InkWell: se repite aquí para

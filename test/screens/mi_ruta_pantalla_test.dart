@@ -1,6 +1,7 @@
 import 'package:distrigo_repartidor/models/api_error.dart';
 import 'package:distrigo_repartidor/models/entrega.dart';
 import 'package:distrigo_repartidor/services/entregas_servicio.dart';
+import 'package:distrigo_repartidor/services/formato.dart';
 import 'package:distrigo_repartidor/services/sesion_controlador.dart';
 import 'package:distrigo_repartidor/widgets/tarjeta_entrega.dart';
 import 'package:material_ui/material_ui.dart';
@@ -83,6 +84,31 @@ void main() {
     final s = t.getSemantics(find.byType(TarjetaEntrega));
     expect(s.label, contains('Atrasada · del 01/12/2026'));
     expect(s.label, contains('Tienda Don Lucho 7'));
+    await finalizar(t, e);
+  });
+
+  testWidgets('W12: el lector de pantalla lee la dirección y "Entregado el …" (lo mismo que se ve)', (t) async {
+    final sinDireccion = entregaJson(id: 9)..['direccion'] = null;
+    final srv = conRuta(() => ruta([
+          entregaJson(id: 7),
+          entregaJson(id: 8, estado: 'entregado', entregadoEn: '2026-12-03T16:00:00.000Z'),
+          sinDireccion,
+        ]));
+    final e = await conSesion(t, entregas: srv, h: 1400);
+    await t.pump();
+    String etiqueta(int id) => t
+        .getSemantics(find.ancestor(of: find.byKey(ValueKey('entrega-$id')), matching: find.byType(Semantics)).first)
+        .label;
+
+    expect(
+      etiqueta(7),
+      'Tienda Don Lucho 7, Av. 10 de Agosto y Bolívar, Despachado, PED-000007, Total ${Formato.dinero(25.5)}',
+    );
+    final hora = Formato.fechaHora(DateTime.utc(2026, 12, 3, 16));
+    expect(find.text('Entregado el $hora'), findsOneWidget); // se ve…
+    expect(etiqueta(8), endsWith(', Entregado el $hora')); // …y se lee
+    expect(etiqueta(8), contains('Av. 10 de Agosto y Bolívar'));
+    expect(etiqueta(9), 'Tienda Don Lucho 9, Despachado, PED-000009, Total ${Formato.dinero(25.5)}');
     await finalizar(t, e);
   });
 
