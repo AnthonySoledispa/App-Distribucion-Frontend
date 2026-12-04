@@ -1,8 +1,6 @@
 @Tags(['integracion'])
 library;
 
-import 'dart:io';
-
 import 'package:distrigo_repartidor/models/api_error.dart';
 import 'package:distrigo_repartidor/models/sesion.dart';
 import 'package:distrigo_repartidor/services/api_cliente.dart';
@@ -10,41 +8,17 @@ import 'package:distrigo_repartidor/services/auth_servicio.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 
+import 'credenciales_prueba.dart';
+
 /// Contrato con el backend real. Requiere el backend en marcha.
-/// Credenciales: variables E2E_REPARTIDOR_CORREO, E2E_REPARTIDOR_CONTRASENA,
-/// E2E_ADMIN_CORREO, E2E_ADMIN_CONTRASENA o, si faltan, TEST_* del .env del
-/// backend. Nunca se imprimen.
-Map<String, String> _leerEnv() {
-  final mapa = <String, String>{};
-  final archivo = File('../App_DistriGo_Backen/.env');
-  if (!archivo.existsSync()) return mapa;
-  for (final linea in archivo.readAsLinesSync()) {
-    final l = linea.trim();
-    if (l.isEmpty || l.startsWith('#') || !l.contains('=')) continue;
-    final i = l.indexOf('=');
-    var v = l.substring(i + 1).trim();
-    if (v.length >= 2 &&
-        ((v.startsWith('"') && v.endsWith('"')) ||
-            (v.startsWith("'") && v.endsWith("'")))) {
-      v = v.substring(1, v.length - 1);
-    }
-    mapa[l.substring(0, i).trim()] = v;
-  }
-  return mapa;
-}
-
+/// Credenciales: ver [CredencialesPrueba] (nunca se imprimen).
 void main() {
-  final env = _leerEnv();
-  String? cred(String e2e, String test) {
-    final v = Platform.environment[e2e] ?? env[test];
-    return (v == null || v.isEmpty) ? null : v;
-  }
-
-  final base = Platform.environment['E2E_API_URL'] ?? 'http://localhost:3000/api';
-  final repCorreo = cred('E2E_REPARTIDOR_CORREO', 'TEST_REPARTIDOR_CORREO');
-  final repClave = cred('E2E_REPARTIDOR_CONTRASENA', 'TEST_REPARTIDOR_CONTRASENA');
-  final admCorreo = cred('E2E_ADMIN_CORREO', 'TEST_ADMIN_CORREO');
-  final admClave = cred('E2E_ADMIN_CONTRASENA', 'TEST_ADMIN_CONTRASENA');
+  final c = CredencialesPrueba.cargar();
+  final base = c.base;
+  final repCorreo = c.repCorreo;
+  final repClave = c.repClave;
+  final admCorreo = c.admCorreo;
+  final admClave = c.admClave;
 
   late bool backendVivo;
   late http.Client cliente;
