@@ -347,6 +347,9 @@ class _Dato extends StatelessWidget {
       label: '$etiqueta: $valor',
       hint: copiable ? 'Mantenga presionado para copiar' : null,
       excludeSemantics: true,
+      // excludeSemantics descarta la acción del InkWell: se repite aquí para
+      // que el lector de pantalla también pueda copiar.
+      onLongPress: copiable ? () => _copiar(context) : null,
       child: copiable
           ? InkWell(onLongPress: () => _copiar(context), child: fila)
           : fila,

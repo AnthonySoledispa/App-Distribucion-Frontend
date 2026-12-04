@@ -1,9 +1,11 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:ui' show SemanticsAction;
 
 import 'package:distrigo_repartidor/screens/entrega_detalle_pantalla.dart';
 import 'package:distrigo_repartidor/services/entregas_servicio.dart';
 import 'package:distrigo_repartidor/services/sesion_controlador.dart';
+import 'package:flutter/services.dart' show SystemChannels;
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 import 'package:material_ui/material_ui.dart';
@@ -150,6 +152,36 @@ void main() {
     expect(t.getSize(find.widgetWithText(TextButton, 'Cancelar')).height, greaterThanOrEqualTo(48));
     await t.tap(find.text('Cancelar'));
     await t.pumpAndSettle();
+    await finalizar(t, e);
+  });
+
+  testWidgets('lector de pantalla: la tarjeta se abre con doble toque y el teléfono se copia con pulsación larga', (t) async {
+    final (e, _) = await abrirApp(t);
+    final tarjeta = find.byKey(const ValueKey('entrega-11'));
+    await t.scrollUntilVisible(tarjeta, 150, scrollable: find.byType(Scrollable).first);
+
+    // La acción tiene que estar en el nodo que anuncia TalkBack (no basta con
+    // tocar por posición, como hace tester.tap).
+    final nodoTarjeta = t.getSemantics(find.ancestor(of: tarjeta, matching: find.byType(Semantics)).first);
+    expect(nodoTarjeta.getSemanticsData().hasAction(SemanticsAction.tap), isTrue);
+    nodoTarjeta.owner!.performAction(nodoTarjeta.id, SemanticsAction.tap);
+    await t.pumpAndSettle();
+    expect(find.byType(EntregaDetallePantalla), findsOneWidget);
+
+    String? copiado;
+    t.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, (c) async {
+      if (c.method == 'Clipboard.setData') copiado = (c.arguments as Map)['text'] as String?;
+      return null;
+    });
+    addTearDown(() => t.binding.defaultBinaryMessenger.setMockMethodCallHandler(SystemChannels.platform, null));
+    final nodoTelefono = t.getSemantics(find.bySemanticsLabel('Teléfono: 0991234567'));
+    expect(nodoTelefono.getSemanticsData().hasAction(SemanticsAction.longPress), isTrue);
+    nodoTelefono.owner!.performAction(nodoTelefono.id, SemanticsAction.longPress);
+    await t.pump(); // Clipboard.setData es asíncrono
+    await t.pump(const Duration(milliseconds: 500));
+    expect(copiado, '0991234567');
+    expect(find.text('Teléfono copiado.'), findsOneWidget);
+    await t.pumpAndSettle(const Duration(seconds: 5));
     await finalizar(t, e);
   });
 

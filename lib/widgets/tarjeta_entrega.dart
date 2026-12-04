@@ -44,6 +44,9 @@ class TarjetaEntrega extends StatelessWidget {
         'Total ${Formato.dinero(e.total)}',
       ].join(', '),
       excludeSemantics: true,
+      // excludeSemantics descarta la acción del InkWell: se repite aquí para
+      // que TalkBack pueda abrir la entrega con doble toque.
+      onTap: alTocar,
       child: Card(
         key: ValueKey('entrega-${e.pedidoId}'),
         margin: EdgeInsets.zero,
