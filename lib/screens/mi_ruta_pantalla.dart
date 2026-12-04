@@ -2,11 +2,37 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../config/tema.dart';
+import '../services/entregas_servicio.dart';
+import '../services/formato.dart';
+import '../services/mensajes.dart';
+import '../services/ruta_controlador.dart';
 import '../services/sesion_controlador.dart';
+import '../widgets/mensaje_alerta.dart';
+import '../widgets/tarjeta_entrega.dart';
 
-/// Inicio provisional del repartidor (sin datos hasta el módulo de rutas).
+/// "Mi ruta de hoy" (RF-36): entregas de hoy y atrasadas, tal como las envía el
+/// backend. El controlador vive con la pantalla: al cerrar sesión se descarta
+/// y al volver a entrar se crea otro (sin datos del repartidor anterior).
 class MiRutaPantalla extends StatelessWidget {
-  const MiRutaPantalla({super.key});
+  const MiRutaPantalla({super.key, this.alAbrirEntrega});
+
+  /// Se llama al tocar una entrega (el detalle llega en F4).
+  final void Function(BuildContext context, int pedidoId)? alAbrirEntrega;
+
+  @override
+  Widget build(BuildContext context) {
+    return ChangeNotifierProvider<RutaControlador>(
+      create: (ctx) =>
+          RutaControlador(servicio: ctx.read<EntregasServicio>())..cargar(),
+      child: _ContenidoMiRuta(alAbrirEntrega: alAbrirEntrega),
+    );
+  }
+}
+
+class _ContenidoMiRuta extends StatelessWidget {
+  const _ContenidoMiRuta({this.alAbrirEntrega});
+
+  final void Function(BuildContext context, int pedidoId)? alAbrirEntrega;
 
   Future<void> _confirmarSalida(BuildContext context) {
     return showDialog<void>(
@@ -21,6 +47,8 @@ class MiRutaPantalla extends StatelessWidget {
     final nombre = context.select<SesionControlador, String>(
       (s) => s.usuario?.nombre ?? '',
     );
+    final c = context.watch<RutaControlador>();
+
     return Scaffold(
       appBar: AppBar(
         title: const Text('Mi ruta de hoy'),
@@ -33,60 +61,211 @@ class MiRutaPantalla extends StatelessWidget {
         ],
       ),
       body: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.all(20),
-          children: [
-            Text('Hola, $nombre', style: EstilosTexto.titulo(tamano: 28)),
-            const SizedBox(height: 8),
-            Align(
-              alignment: Alignment.centerLeft,
-              child: Chip(
-                label: Text(
-                  'Repartidor',
-                  style: EstilosTexto.cuerpo(
-                    tamano: 13,
-                    negrita: true,
-                    color: ColoresDistriGO.principal,
-                  ),
-                ),
-                backgroundColor: ColoresDistriGO.principal.withValues(
-                  alpha: 0.08,
-                ),
-                side: BorderSide.none,
+        child: RefreshIndicator(
+          onRefresh: c.refrescar,
+          child: ListView(
+            // Siempre desplazable para que "deslizar para actualizar" funcione
+            // también con la lista vacía o con error.
+            physics: const AlwaysScrollableScrollPhysics(),
+            padding: const EdgeInsets.all(20),
+            children: [
+              Text('Hola, $nombre', style: EstilosTexto.titulo(tamano: 28)),
+              const SizedBox(height: 8),
+              const Align(alignment: Alignment.centerLeft, child: _ChipRol()),
+              const SizedBox(height: 16),
+              ..._cuerpo(context, c),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  List<Widget> _cuerpo(BuildContext context, RutaControlador c) {
+    switch (c.estado) {
+      case EstadoRuta.inicial:
+      case EstadoRuta.cargando:
+        return const [_Cargando()];
+      case EstadoRuta.sesionVencida:
+        // La puerta de sesión ya muestra el login.
+        return const [];
+      case EstadoRuta.error:
+        return [
+          MensajeAlerta.error(c.error ?? Mensajes.inesperado),
+          const SizedBox(height: 16),
+          _BotonReintentar(controlador: c),
+        ];
+      case EstadoRuta.vacio:
+      case EstadoRuta.listo:
+        final r = c.ruta!;
+        return [
+          _Resumen(controlador: c),
+          if (c.avisoRefresco != null) ...[
+            const SizedBox(height: 12),
+            MensajeAlerta.error(c.avisoRefresco!),
+          ],
+          const SizedBox(height: 16),
+          if (r.vacia)
+            const _SinEntregas()
+          else
+            for (final e in r.entregas) ...[
+              TarjetaEntrega(
+                entrega: e,
+                alTocar: alAbrirEntrega == null
+                    ? null
+                    : () => alAbrirEntrega!(context, e.pedidoId),
               ),
+              const SizedBox(height: 12),
+            ],
+        ];
+    }
+  }
+}
+
+class _ChipRol extends StatelessWidget {
+  const _ChipRol();
+
+  @override
+  Widget build(BuildContext context) {
+    return Chip(
+      label: Text(
+        'Repartidor',
+        style: EstilosTexto.cuerpo(
+          tamano: 13,
+          negrita: true,
+          color: ColoresDistriGO.principal,
+        ),
+      ),
+      backgroundColor: ColoresDistriGO.principal.withValues(alpha: 0.08),
+      side: BorderSide.none,
+    );
+  }
+}
+
+class _Cargando extends StatelessWidget {
+  const _Cargando();
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(vertical: 48),
+      child: Semantics(
+        label: 'Cargando sus entregas',
+        child: const Center(child: CircularProgressIndicator()),
+      ),
+    );
+  }
+}
+
+/// Fecha del backend, rutas del día y "X de Y entregadas" con barra.
+class _Resumen extends StatelessWidget {
+  const _Resumen({required this.controlador});
+
+  final RutaControlador controlador;
+
+  @override
+  Widget build(BuildContext context) {
+    final r = controlador.ruta!;
+    final rutas = r.asignaciones.map((a) => a.rutaNombre).join(', ');
+    final fraccion = r.total == 0 ? 0.0 : r.entregadas / r.total;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          'Entregas del ${Formato.fechaCorta(r.fecha)}',
+          style: EstilosTexto.titulo(tamano: 20),
+        ),
+        if (rutas.isNotEmpty) ...[
+          const SizedBox(height: 2),
+          Text(rutas, style: EstilosTexto.cuerpo(tamano: 14)),
+        ],
+        if (!r.vacia) ...[
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  controlador.progreso,
+                  style: EstilosTexto.cuerpo(negrita: true),
+                ),
+              ),
+              if (controlador.refrescando)
+                const SizedBox(
+                  width: 18,
+                  height: 18,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          ClipRRect(
+            borderRadius: BorderRadius.circular(999),
+            child: LinearProgressIndicator(
+              value: fraccion,
+              minHeight: 8,
+              // El valor debe ser un porcentaje; el texto "X de Y entregadas"
+              // ya se lee arriba.
+              semanticsLabel: 'Progreso de entregas',
+              semanticsValue: '${(fraccion * 100).round()}%',
+              color: ColoresDistriGO.exito,
+              backgroundColor: ColoresDistriGO.texto.withValues(alpha: 0.1),
             ),
-            const SizedBox(height: 20),
-            Card(
-              color: Colors.white,
-              elevation: 0,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(16),
-                side: BorderSide(
-                  color: ColoresDistriGO.texto.withValues(alpha: 0.12),
-                ),
-              ),
-              child: Padding(
-                padding: const EdgeInsets.all(20),
-                child: Row(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    const Icon(
-                      Icons.local_shipping_outlined,
-                      color: ColoresDistriGO.secundario,
-                    ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Text(
-                        'Sus entregas del día aparecerán aquí cuando se habilite el módulo de rutas.',
-                        style: EstilosTexto.cuerpo(),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+          ),
+        ],
+      ],
+    );
+  }
+}
+
+class _SinEntregas extends StatelessWidget {
+  const _SinEntregas();
+
+  @override
+  Widget build(BuildContext context) {
+    return Card(
+      color: Colors.white,
+      elevation: 0,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(16),
+        side: BorderSide(color: ColoresDistriGO.texto.withValues(alpha: 0.12)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(20),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            const Icon(
+              Icons.inventory_2_outlined,
+              color: ColoresDistriGO.secundario,
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Text(Mensajes.sinEntregasHoy, style: EstilosTexto.cuerpo()),
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+/// "Reintentar": deshabilitado mientras hay una carga en curso (además el
+/// controlador no repite la petición aunque se toque varias veces).
+class _BotonReintentar extends StatelessWidget {
+  const _BotonReintentar({required this.controlador});
+
+  final RutaControlador controlador;
+
+  @override
+  Widget build(BuildContext context) {
+    final ocupado = controlador.cargandoAlgo;
+    return SizedBox(
+      width: double.infinity,
+      height: 52,
+      child: OutlinedButton.icon(
+        onPressed: ocupado ? null : controlador.cargar,
+        icon: const Icon(Icons.refresh),
+        label: Text(ocupado ? 'Cargando…' : 'Reintentar'),
       ),
     );
   }

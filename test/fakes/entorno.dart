@@ -15,7 +15,7 @@ class Entorno {
   }) : ahora = inicio ?? DateTime.utc(2026, 11, 25, 12),
        almacen = almacen ?? AlmacenMemoria() {
     servidor = Servidor(responder ?? (_) async => okResp(usuarioJson()));
-    final api = ApiCliente(
+    api = ApiCliente(
       cliente: servidor.cliente,
       baseUrl: 'http://x/api',
       tokenProvider: () => controlador.token,
@@ -33,5 +33,6 @@ class Entorno {
   DateTime ahora;
   final AlmacenMemoria almacen;
   late final Servidor servidor;
+  late final ApiCliente api;
   late final SesionControlador controlador;
 }
