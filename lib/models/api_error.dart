@@ -8,11 +8,15 @@ class ApiError implements Exception {
   final String mensaje;
   final List<Map<String, String>> errores;
 
+  /// Datos extra del backend (p. ej. `{estado: 'entregado'}` en ENTREGA_NO_CONFIRMABLE).
+  final Map<String, dynamic> detalles;
+
   const ApiError({
     required this.estado,
     required this.codigo,
     this.mensaje = '',
     this.errores = const [],
+    this.detalles = const {},
   });
 
   static const codigosSesionInvalida = {
