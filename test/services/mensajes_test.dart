@@ -26,6 +26,35 @@ void main() {
     expect(t(404, 'DESCONOCIDO'), 'Ocurrió un error inesperado. Intente de nuevo.');
   });
 
+  test('U22: textos de los códigos del Módulo 5', () {
+    expect(t(404, 'ENTREGA_NO_ENCONTRADA'), 'Esta entrega ya no está asignada a usted.');
+    expect(
+      Mensajes.deError(const ApiError(
+        estado: 409,
+        codigo: 'ENTREGA_NO_CONFIRMABLE',
+        detalles: {'estado': 'entregado'},
+      )),
+      'Esta entrega ya estaba confirmada.',
+    );
+    expect(
+      Mensajes.deError(const ApiError(
+        estado: 409,
+        codigo: 'ENTREGA_NO_CONFIRMABLE',
+        detalles: {'estado': 'cancelado'},
+      )),
+      'Esta entrega ya no puede confirmarse.',
+    );
+    expect(t(409, 'ENTREGA_NO_CONFIRMABLE'), 'Esta entrega ya no puede confirmarse.');
+    expect(t(409, 'ENTREGA_FUTURA'), 'Esta entrega es para otro día.');
+    const sinPermiso = 'No tiene permiso para realizar esta acción.';
+    expect(t(403, 'ACCESO_DENEGADO'), sinPermiso);
+    expect(t(403, 'OTRO_403'), sinPermiso);
+    // Los 403 del login conservan su propio texto.
+    expect(t(403, 'USUARIO_INACTIVO'), 'Usuario desactivado. Contacte al administrador.');
+    expect(Mensajes.entregaConfirmada, 'Entrega confirmada.');
+    expect(Mensajes.sinEntregasHoy, 'No tiene entregas asignadas para hoy.');
+  });
+
   test('429 usa el mensaje del backend o el genérico', () {
     expect(t(429, 'DEMASIADOS_INTENTOS', 'Espere 5 minutos.'), 'Espere 5 minutos.');
     expect(

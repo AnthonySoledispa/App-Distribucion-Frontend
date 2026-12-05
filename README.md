@@ -92,7 +92,34 @@ La dirección del backend se define con `--dart-define=API_URL=...` (en `lib/con
 | Web y Windows | `http://localhost:3000/api` |
 | Emulador de Android | `http://10.0.2.2:3000/api` (el emulador ve así el `localhost` del PC) |
 
-Teléfono real: `flutter run --dart-define=API_URL=http://<IP-LAN-del-PC>:3000/api`. El backend escucha en `HOST=0.0.0.0`; hay que permitir el puerto 3000 en el firewall de Windows. En desarrollo (debug y profile) Android permite `http://`; en release se exigirá HTTPS.
+La URL **siempre termina en `/api`**: sin ella el login responde 404 y la app muestra "Ocurrió un error inesperado".
+
+En desarrollo (debug y profile) Android permite `http://`; en release se exigirá HTTPS.
+
+### Preparar Android (una sola vez)
+
+1. Instale Android Studio (`winget install Google.AndroidStudio`) y, en su primer arranque, elija *Standard* (instala el SDK en `%LOCALAPPDATA%\Android\Sdk`). Android Studio trae su propio Java; no hace falta cambiar el Java del sistema.
+2. En Android Studio, *More Actions → SDK Manager → SDK Tools*, marque *Show Package Details* e instale **Android SDK Command-line Tools (latest)** y **NDK (Side by side) 28.2.13676358**. La herramienta nueva de Google ya no descarga el NDK sola y sin él la compilación falla.
+3. `flutter doctor --android-licenses` y luego `flutter doctor`: "Android toolchain" debe salir en verde.
+
+La primera compilación tarda unos 10 a 15 minutos (Gradle descarga sus dependencias y las plataformas 35/36 y CMake); las siguientes, alrededor de un minuto.
+
+### Probar en un teléfono real por USB (recomendado)
+
+1. En el teléfono: *Ajustes → Acerca del teléfono*, toque 7 veces "Número de compilación"; luego, en *Opciones de desarrollador*, active **Depuración USB** (en Honor/Huawei también "Permitir depuración ADB solo en modo de carga").
+2. Conéctelo por USB en modo "Transferir archivos" y acepte el aviso "¿Permitir depuración USB?" marcando "Permitir siempre desde esta computadora". `flutter devices` debe listarlo.
+3. Con el backend en marcha, lleve el puerto 3000 del teléfono al PC por el cable (no hace falta tocar el firewall ni estar en la misma red):
+
+```powershell
+& "$env:LOCALAPPDATA\Android\Sdk\platform-tools\adb.exe" reverse tcp:3000 tcp:3000
+flutter run -d <id-del-telefono> --dart-define=API_URL=http://localhost:3000/api
+```
+
+Repita el `adb reverse` cada vez que desconecte el cable. En la terminal de `flutter run`, `r` recarga los cambios y `q` cierra la app.
+
+Alternativa por Wi-Fi: `--dart-define=API_URL=http://<IP-LAN-del-PC>:3000/api`, con el backend en `HOST=0.0.0.0` y el puerto 3000 permitido en el firewall de Windows.
+
+Emulador: cree un dispositivo en *Device Manager* de Android Studio y use `flutter run -d emulator-5554` (la URL por defecto `http://10.0.2.2:3000/api` ya apunta al PC). Necesita unos 2 a 3 GB de RAM libres.
 
 ### Probar en el navegador (Chrome o Edge)
 
@@ -114,11 +141,36 @@ flutter test --exclude-tags integracion          # unitarias y de widgets
 flutter test --tags integracion                  # contra el backend real (debe estar en marcha)
 ```
 
-Las pruebas de integración leen las credenciales `TEST_REPARTIDOR_*` y `TEST_ADMIN_*` del `.env` del backend (o de las variables `E2E_*`) y no las imprimen.
+Las pruebas de integración leen las credenciales `TEST_REPARTIDOR_*` y `TEST_ADMIN_*` del `.env` del backend (o de las variables `E2E_*`) y no las imprimen. Si el backend no responde, se marcan como omitidas.
 
-### Alcance actual (Módulo 1)
+`test/integracion/entregas_backend_test.dart` (Módulo 5) prueba el flujo completo contra el backend real: crea por la API, con nombres `E2E Flutter <marca>`, una unidad, una categoría, un producto con stock, una ruta, una tienda, la asignación de hoy al repartidor de prueba y un pedido despachado; el repartidor lo ve (I06), abre su nota, confirma la entrega y el administrador lo ve entregado (TP-05); además comprueba el 403 en `/asignaciones` (I07). Al terminar, aunque algo falle, ejecuta `node scripts/limpiar-datos-e2e.js` del backend, que borra en una transacción todo lo que empieza por "E2E " (no toca usuarios), y comprueba que el pedido y la ruta ya no existen. Requiere Node en el PATH y el backend en `../App_DistriGo_Backen`.
 
-Inicio de sesión del repartidor (la app rechaza cuentas de administrador), cierre de sesión, cierre automático por inactividad (el límite lo entrega el backend, 30 minutos por defecto) y una pantalla provisional "Mi ruta de hoy". La contraseña nunca se guarda; el token se guarda con `flutter_secure_storage`.
+| Archivo | Qué prueba |
+| --- | --- |
+| `test/models/entrega_test.dart` | U19: lectura de la ruta y la nota |
+| `test/services/entregas_servicio_test.dart` | U20: rutas, métodos, Bearer y errores |
+| `test/services/formato_test.dart` | U21: fechas en hora de Ecuador, dinero y cantidades |
+| `test/services/mensajes_test.dart` | U22: textos de `ENTREGA_*` y 403 |
+| `test/services/ruta_controlador_test.dart` | U23: estados, una sola petición, confirmación y sesión vencida |
+| `test/screens/mi_ruta_pantalla_test.dart` | W12-W14: lista, vacío, error con Reintentar, deslizar para actualizar |
+| `test/screens/entrega_detalle_pantalla_test.dart` | W15-W19: nota, confirmar, 404/409/sin red, 401, letra grande |
+| `test/integracion/entregas_backend_test.dart` | I06, I07 y TP-05 contra el backend real |
+
+### Alcance actual
+
+**Módulo 1:** inicio de sesión del repartidor (la app rechaza cuentas de administrador), cierre de sesión y cierre automático por inactividad (el límite lo entrega el backend, 30 minutos por defecto). La contraseña nunca se guarda; el token se guarda con `flutter_secure_storage`.
+
+**Módulo 5 (despachos y entregas):**
+
+1. En el panel web, el administrador asigna una ruta a un repartidor para un día y despacha el pedido (se descuenta el stock).
+2. **Mi ruta de hoy** (RF-36): el repartidor ve sus entregas de hoy y las atrasadas, tal como las envía el backend (no filtra ni reordena). Arriba, la fecha del negocio, las rutas del día y "X de Y entregadas" con barra. Cada tarjeta muestra tienda, dirección, número de pedido, total y etiquetas con texto e icono: *Despachado*, *Entregado* y *Atrasada · del dd/mm/aaaa*. Se actualiza deslizando hacia abajo y al volver a la app; si falla, muestra el motivo y "Reintentar" (sin repetir peticiones).
+3. **Detalle de la entrega** (RF-38): nota de entrega NE completa con tienda, contacto, teléfono (se copia con un toque largo), dirección, líneas con cantidad y subtotal, total y forma de pago. No muestra saldo ni crédito de la tienda.
+4. **Confirmar entrega** (RF-37): diálogo de confirmación con observación opcional (hasta 255 caracteres, con contador). No se puede enviar dos veces. Al confirmar vuelve a Mi ruta con "Entrega confirmada." y la lista actualizada; en el panel el pedido pasa a *Entregado* con quién lo entregó.
+5. Si la entrega ya no se puede confirmar, no aparece el botón y se explica por qué ("Esta entrega ya estaba confirmada.", "Esta entrega es para otro día.", "Esta entrega ya no está asignada a usted."). Sin conexión, el error aparece sin perder lo escrito; con la sesión vencida, la app vuelve al login con el aviso.
+
+"Hoy" lo decide el backend en la zona del negocio (`America/Guayaquil`) y las horas se muestran en hora de Ecuador, no en la del teléfono. El cobro de las entregas llega en el Módulo 6.
+
+**Pruebas manuales del Módulo 5:** M16 el administrador despacha y el repartidor lo ve; M17 confirmar en la app y ver *Entregado* en el panel (TP-05); M18 otro repartidor no la ve; M19 modo avión al confirmar; M20 rotar la pantalla; M21 la lista carga en menos de 3 s; M22 en un teléfono real.
 
 ## Documentación
 

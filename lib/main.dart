@@ -7,6 +7,7 @@ import 'config/config_api.dart';
 import 'services/almacen_sesion.dart';
 import 'services/api_cliente.dart';
 import 'services/auth_servicio.dart';
+import 'services/entregas_servicio.dart';
 import 'services/sesion_controlador.dart';
 
 void main() {
@@ -26,8 +27,12 @@ void main() {
   )..iniciar();
 
   runApp(
-    ChangeNotifierProvider<SesionControlador>.value(
-      value: sesion,
+    MultiProvider(
+      providers: [
+        ChangeNotifierProvider<SesionControlador>.value(value: sesion),
+        // Usa el mismo ApiCliente: un 401 de sesión inválida lo resuelve SesionControlador.
+        Provider<EntregasServicio>.value(value: EntregasServicio(api)),
+      ],
       child: const DistriGoApp(),
     ),
   );

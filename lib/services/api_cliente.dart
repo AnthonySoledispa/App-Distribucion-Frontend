@@ -92,6 +92,9 @@ class ApiCliente {
       codigo: (json['codigo'] ?? 'ERROR').toString(),
       mensaje: (json['mensaje'] ?? '').toString(),
       errores: _leerErrores(json['errores']),
+      detalles: json['detalles'] is Map<String, dynamic>
+          ? json['detalles'] as Map<String, dynamic>
+          : const {},
     );
 
     if (autenticado) {

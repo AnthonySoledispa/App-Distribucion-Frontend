@@ -17,6 +17,15 @@ class Mensajes {
       'El servicio no está disponible en este momento. Intente más tarde.';
   static const inesperado = 'Ocurrió un error inesperado. Intente de nuevo.';
 
+  // Módulo 5: entregas del repartidor.
+  static const entregaNoEncontrada = 'Esta entrega ya no está asignada a usted.';
+  static const entregaYaConfirmada = 'Esta entrega ya estaba confirmada.';
+  static const entregaNoConfirmable = 'Esta entrega ya no puede confirmarse.';
+  static const entregaFutura = 'Esta entrega es para otro día.';
+  static const sinPermiso = 'No tiene permiso para realizar esta acción.';
+  static const entregaConfirmada = 'Entrega confirmada.';
+  static const sinEntregasHoy = 'No tiene entregas asignadas para hoy.';
+
   static const flashInactividad =
       'Su sesión expiró por inactividad. Inicie sesión nuevamente.';
   static const flashExpirada = 'Su sesión expiró. Inicie sesión nuevamente.';
@@ -42,10 +51,21 @@ class Mensajes {
       case 'BD_NO_DISPONIBLE':
       case 'RESPUESTA_INVALIDA':
         return servicioNoDisponible;
+      case 'ENTREGA_NO_ENCONTRADA':
+        return entregaNoEncontrada;
+      case 'ENTREGA_NO_CONFIRMABLE':
+        return e.detalles['estado'] == 'entregado'
+            ? entregaYaConfirmada
+            : entregaNoConfirmable;
+      case 'ENTREGA_FUTURA':
+        return entregaFutura;
+      case 'ACCESO_DENEGADO':
+        return sinPermiso;
     }
     if (e.estado == 429) {
       return e.mensaje.isNotEmpty ? e.mensaje : demasiadosIntentos;
     }
+    if (e.estado == 403) return sinPermiso;
     if (e.estado == 401) return credenciales;
     if (e.estado >= 500) return servicioNoDisponible;
     return inesperado;
