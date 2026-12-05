@@ -1,6 +1,6 @@
-# Distribución de productos para tiendas: inventario, pedidos y agentes de IA
+# Distribución de productos para tiendas: inventario, pedidos y entregas
 
-Aplicación móvil (Flutter) de gestión de inventario, pedidos y distribución de productos para tiendas, con agentes de inteligencia artificial que **proponen** acciones al administrador. Sirve para **cualquier tipo de producto** (helados, bebidas, snacks, abarrotes). Caso de ejemplo: distribuidor de helados.
+Aplicación móvil (Flutter) de gestión de inventario, pedidos y distribución de productos para tiendas. Sirve para **cualquier tipo de producto** (helados, bebidas, snacks, abarrotes). Caso de ejemplo: distribuidor de helados.
 
 > **Estado:** en desarrollo. Proyecto académico de la Carrera de Computación, sexto semestre, ESPAM MFL.
 
@@ -8,7 +8,7 @@ Aplicación móvil (Flutter) de gestión de inventario, pedidos y distribución 
 
 | Parte | Repositorio | Descripción |
 | --- | --- | --- |
-| **Backend** | (pega aquí el enlace) | API REST en Node.js + Express, base de datos MySQL y módulo de agentes de IA |
+| **Backend** | (pega aquí el enlace) | API REST en Node.js + Express y base de datos MySQL |
 | **Frontend** | (pega aquí el enlace) | Aplicación móvil en Flutter (Dart) |
 | **AdminWeb** | (pega aquí el enlace) | Panel web de administración |
 
@@ -25,7 +25,6 @@ Los distribuidores que abastecen tiendas suelen llevar pedidos, entregas y cobro
 - Rutas de reparto, entrega y nota de entrega en PDF.
 - Cobros: contado, crédito y abonos, con saldo pendiente por tienda.
 - Reportes de ventas, stock y cuentas por cobrar.
-- Agentes de IA que sugieren reposición, cobranza y rutas. **Solo proponen: el administrador aprueba.**
 
 ## Flujo principal
 
@@ -35,7 +34,7 @@ Los distribuidores que abastecen tiendas suelen llevar pedidos, entregas y cobro
 
 `App Flutter → API REST (Node.js + Express) → MySQL`
 
-El módulo de agentes está dentro del backend y llama a la API del modelo de IA. Las aplicaciones cliente nunca acceden directo a la base de datos ni a la IA.
+Las aplicaciones cliente nunca acceden directo a la base de datos: todo pasa por el backend.
 
 ## Tecnologías
 
@@ -45,7 +44,6 @@ El módulo de agentes está dentro del backend y llama a la API del modelo de IA
 | Backend | Node.js + Express (patrón MVC) |
 | Seguridad | bcrypt y JWT |
 | Base de datos | MySQL |
-| IA | API de Claude, modelo Claude Haiku 5.5 |
 | Herramientas | Git y GitHub, Postman, Figma, draw.io, VS Code |
 
 ## Cómo ejecutarlo (backend)
