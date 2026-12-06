@@ -9,6 +9,9 @@ class EntregasFalsas implements EntregasServicio {
   final List<Completer<RutaDeHoy>> rutas = [];
   final List<(int, String?, Completer<NotaEntrega>)> confirmaciones = [];
 
+  /// Cobro de cada llamada a confirmar, en orden (M6): {montoCobro, metodo, comprobante}.
+  final List<Map<String, Object?>> cobros = [];
+
   /// Si no es null, rutaDeHoy responde al instante con esto (o lanza si es un error).
   FutureOr<RutaDeHoy> Function()? respuestaRuta;
   FutureOr<NotaEntrega> Function(int id)? respuestaConfirmar;
@@ -32,8 +35,15 @@ class EntregasFalsas implements EntregasServicio {
   Future<NotaEntrega> detalle(int pedidoId) => throw UnimplementedError();
 
   @override
-  Future<NotaEntrega> confirmar(int pedidoId, {String? observacion}) {
+  Future<NotaEntrega> confirmar(
+    int pedidoId, {
+    String? observacion,
+    double? montoCobro,
+    String? metodo,
+    String? comprobante,
+  }) {
     _llamadasConfirmar++;
+    cobros.add({'montoCobro': montoCobro, 'metodo': metodo, 'comprobante': comprobante});
     final r = respuestaConfirmar;
     if (r != null) return Future.sync(() => r(pedidoId));
     final c = Completer<NotaEntrega>();

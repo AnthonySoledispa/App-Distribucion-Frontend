@@ -30,6 +30,19 @@ abstract final class Formato {
     return '$signo\$${_miles(enteros)},$dec';
   }
 
+  /// Monto escrito por el usuario a número: acepta coma o punto decimal
+  /// ('12,50', '12.5', ' 7 '). Sin signo, sin miles y sin letras; si no, null.
+  /// No limita los decimales: eso lo avisa `validarMonto`.
+  static double? parsearMonto(String texto) {
+    final t = texto.trim();
+    if (!RegExp(r'^\d+([.,]\d+)?$').hasMatch(t)) return null;
+    return double.tryParse(t.replaceFirst(',', '.'));
+  }
+
+  /// Dinero a centavos enteros: las comparaciones nunca se hacen con decimales
+  /// (0,1 + 0,2 = 0,30 exacto).
+  static int centavos(double valor) => (valor * 100).round();
+
   /// Cantidad con hasta 3 decimales, sin ceros sobrantes: 2 -> '2', 2.5 -> '2,5'.
   static String cantidad(double valor) {
     var t = valor.toStringAsFixed(3);

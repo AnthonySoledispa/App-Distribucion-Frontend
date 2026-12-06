@@ -2,7 +2,7 @@ import '../models/api_error.dart';
 import '../models/entrega.dart';
 import 'api_cliente.dart';
 
-/// Llamadas del repartidor al backend (Módulo 5). Requieren sesión de repartidor.
+/// Llamadas del repartidor al backend (Módulos 5 y 6). Requieren sesión de repartidor.
 class EntregasServicio {
   EntregasServicio(this._api);
 
@@ -23,13 +23,34 @@ class EntregasServicio {
     return _leer(() => NotaEntrega.fromJson(crudo as Map<String, dynamic>));
   }
 
-  /// Confirma la entrega. La observación vacía o solo con espacios no se envía.
-  Future<NotaEntrega> confirmar(int pedidoId, {String? observacion}) async {
+  /// Confirma la entrega y, si hay [montoCobro], registra su cobro (RF-44).
+  ///
+  /// Cuerpo: `{observacion?, cobro?: {monto, metodo, comprobante?}}`. La
+  /// observación y el comprobante vacíos (o solo espacios) no se envían; `cobro`
+  /// solo va si hay monto. En un pedido al contado quien llama envía siempre
+  /// `montoCobro = total` (el backend lo exige). El monto se redondea a centavos.
+  Future<NotaEntrega> confirmar(
+    int pedidoId, {
+    String? observacion,
+    double? montoCobro,
+    String? metodo,
+    String? comprobante,
+  }) async {
     final obs = observacion?.trim() ?? '';
+    final comp = comprobante?.trim() ?? '';
+    final cuerpo = <String, dynamic>{
+      if (obs.isNotEmpty) 'observacion': obs,
+      if (montoCobro != null)
+        'cobro': {
+          'monto': (montoCobro * 100).round() / 100,
+          'metodo': metodo ?? MetodoPago.efectivo,
+          if (comp.isNotEmpty) 'comprobante': comp,
+        },
+    };
     final crudo = await _api.solicitar(
       'PATCH',
       '/repartidor/entregas/$pedidoId/confirmar',
-      cuerpo: obs.isEmpty ? <String, dynamic>{} : {'observacion': obs},
+      cuerpo: cuerpo,
     );
     return _leer(() => NotaEntrega.fromJson(crudo as Map<String, dynamic>));
   }

@@ -1,4 +1,6 @@
-// Modelos de "Mi ruta de hoy" y de la nota de entrega (Módulo 5).
+// Modelos de "Mi ruta de hoy" y de la nota de entrega (Módulo 5), con el cobro
+// de cada entrega (Módulo 6). La app nunca recibe ni muestra el saldo, el límite
+// ni el crédito de la tienda (D4): solo los montos de cada pedido.
 // Los montos llegan como número JSON (int o double) y se guardan como double.
 // Las fechas de entrega llegan como 'YYYY-MM-DD' (día del negocio) y se guardan
 // como texto; los instantes (despachado_en, entregado_en) llegan en UTC (ISO 8601).
@@ -52,6 +54,91 @@ List<dynamic> _lista(Object? v) {
 abstract final class EstadoEntrega {
   static const despachado = 'despachado';
   static const entregado = 'entregado';
+}
+
+/// Tipo de pago de un pedido.
+abstract final class TipoPago {
+  static const contado = 'contado';
+  static const credito = 'credito';
+}
+
+/// Métodos de pago que acepta el backend (M6).
+abstract final class MetodoPago {
+  static const efectivo = 'efectivo';
+  static const transferencia = 'transferencia';
+  static const todos = [efectivo, transferencia];
+}
+
+/// Un pago válido de la entrega (contado al confirmar o abono).
+class PagoEntrega {
+  const PagoEntrega({
+    required this.numero,
+    required this.tipo,
+    required this.monto,
+    required this.metodo,
+    required this.fechaPago,
+  });
+
+  final String numero;
+
+  /// 'contado' o 'abono'.
+  final String tipo;
+  final double monto;
+  final String metodo;
+
+  /// 'YYYY-MM-DD' (día del negocio).
+  final String fechaPago;
+
+  factory PagoEntrega.fromJson(Map<String, dynamic> j) => PagoEntrega(
+    numero: _txt(j['numero']),
+    tipo: _txt(j['tipo']),
+    monto: _dbl(j['monto']),
+    metodo: _txt(j['metodo']),
+    fechaPago: _txt(j['fecha_pago']),
+  );
+}
+
+/// Cobro de UNA entrega (RF-44): solo montos de este pedido, nunca de la tienda.
+class CobroEntrega {
+  const CobroEntrega({
+    required this.tipoPago,
+    required this.total,
+    required this.cobrado,
+    required this.porCobrar,
+    required this.cobrable,
+    required this.metodos,
+    required this.pagos,
+  });
+
+  final String tipoPago;
+  final double total;
+
+  /// Suma de los pagos válidos de este pedido.
+  final double cobrado;
+
+  /// Despachado: el total. Entregado: lo pendiente de este pedido en crédito, 0 en contado.
+  final double porCobrar;
+
+  /// Se puede cobrar al confirmar (lo decide el backend).
+  final bool cobrable;
+  final List<String> metodos;
+  final List<PagoEntrega> pagos;
+
+  bool get esContado => tipoPago == TipoPago.contado;
+
+  factory CobroEntrega.fromJson(Map<String, dynamic> j) => CobroEntrega(
+    tipoPago: _txt(j['tipo_pago']),
+    total: _dbl(j['total']),
+    cobrado: j['cobrado'] == null ? 0 : _dbl(j['cobrado']),
+    porCobrar: j['por_cobrar'] == null ? 0 : _dbl(j['por_cobrar']),
+    cobrable: _bool(j['cobrable']),
+    metodos: j['metodos'] == null
+        ? MetodoPago.todos
+        : [for (final m in _lista(j['metodos'])) _txt(m)],
+    pagos: j['pagos'] == null
+        ? const []
+        : [for (final p in _lista(j['pagos'])) PagoEntrega.fromJson(_mapa(p))],
+  );
 }
 
 /// Una entrega en la lista de "Mi ruta de hoy".
@@ -138,6 +225,7 @@ class RutaDeHoy {
     required this.total,
     required this.pendientes,
     required this.entregadas,
+    this.cobradoHoy = 0,
   });
 
   /// Día del negocio ('YYYY-MM-DD'), decidido por el backend.
@@ -147,6 +235,9 @@ class RutaDeHoy {
   final int total;
   final int pendientes;
   final int entregadas;
+
+  /// Lo que cobró hoy este repartidor (solo sus pagos válidos, D14); 0 si no viene.
+  final double cobradoHoy;
 
   bool get vacia => entregas.isEmpty;
 
@@ -163,6 +254,7 @@ class RutaDeHoy {
       total: _int(resumen['total']),
       pendientes: _int(resumen['pendientes']),
       entregadas: _int(resumen['entregadas']),
+      cobradoHoy: resumen['cobrado_hoy'] == null ? 0 : _dbl(resumen['cobrado_hoy']),
     );
   }
 }
@@ -212,6 +304,7 @@ class NotaEntrega {
     this.contacto,
     this.telefono,
     this.direccion,
+    this.cobro,
   });
 
   final int pedidoId;
@@ -236,6 +329,9 @@ class NotaEntrega {
   /// Lo decide el backend: despachada y con fecha de entrega hasta hoy.
   final bool confirmable;
 
+  /// Cobro de esta entrega (M6). null = sin datos de cobro (backend anterior al M6).
+  final CobroEntrega? cobro;
+
   bool get entregada => estado == EstadoEntrega.entregado;
 
   factory NotaEntrega.fromJson(Map<String, dynamic> j) {
@@ -259,6 +355,7 @@ class NotaEntrega {
       direccion: _txtOpc(cli['direccion']),
       lineas: [for (final l in _lista(j['lineas'])) LineaNota.fromJson(_mapa(l))],
       confirmable: _bool(j['confirmable']),
+      cobro: j['cobro'] == null ? null : CobroEntrega.fromJson(_mapa(j['cobro'])),
     );
   }
 }

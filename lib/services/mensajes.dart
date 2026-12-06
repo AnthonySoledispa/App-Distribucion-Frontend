@@ -1,4 +1,5 @@
 import '../models/api_error.dart';
+import 'formato.dart';
 
 /// Textos en español según el código del backend (el backend los envía sin tildes).
 class Mensajes {
@@ -26,6 +27,13 @@ class Mensajes {
   static const entregaConfirmada = 'Entrega confirmada.';
   static const sinEntregasHoy = 'No tiene entregas asignadas para hoy.';
 
+  // Módulo 6: cobro al confirmar la entrega.
+  static const abonoExcedeSaldo = 'El monto supera lo pendiente de este pedido.';
+
+  /// SnackBar tras confirmar con cobro: "Entrega confirmada y cobro de $X registrado.".
+  static String entregaYCobro(double monto) =>
+      'Entrega confirmada y cobro de ${Formato.dinero(monto)} registrado.';
+
   static const flashInactividad =
       'Su sesión expiró por inactividad. Inicie sesión nuevamente.';
   static const flashExpirada = 'Su sesión expiró. Inicie sesión nuevamente.';
@@ -44,7 +52,15 @@ class Mensajes {
       case 'DEMASIADOS_INTENTOS':
         return e.mensaje.isNotEmpty ? e.mensaje : demasiadosIntentos;
       case 'VALIDACION':
+        // Un error del cobro (p. ej. "En un pedido al contado se cobra el total: $X.") se muestra tal cual.
+        for (final err in e.errores) {
+          final campo = err['campo'] ?? '';
+          final texto = err['mensaje'] ?? '';
+          if ((campo == 'cobro' || campo.startsWith('cobro.')) && texto.isNotEmpty) return texto;
+        }
         return validacion;
+      case 'ABONO_EXCEDE_SALDO':
+        return abonoExcedeSaldo;
       case 'RED':
       case 'TIEMPO_AGOTADO':
         return sinConexion;
