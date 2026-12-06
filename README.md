@@ -136,12 +136,12 @@ Flutter web sirve solo para desarrollo y pruebas; el producto objetivo es Androi
 ```bash
 flutter analyze
 flutter test --exclude-tags integracion          # unitarias y de widgets
-flutter test --tags integracion                  # contra el backend real (debe estar en marcha)
+flutter test --tags integracion --concurrency=1  # contra el backend real (debe estar en marcha); un archivo a la vez
 ```
 
 Las pruebas de integración leen las credenciales `TEST_REPARTIDOR_*` y `TEST_ADMIN_*` del `.env` del backend (o de las variables `E2E_*`) y no las imprimen. Si el backend no responde, se marcan como omitidas.
 
-`test/integracion/entregas_backend_test.dart` (Módulo 5) prueba el flujo completo contra el backend real: crea por la API, con nombres `E2E Flutter <marca>`, una unidad, una categoría, un producto con stock, una ruta, una tienda, la asignación de hoy al repartidor de prueba y un pedido despachado; el repartidor lo ve (I06), abre su nota, confirma la entrega y el administrador lo ve entregado (TP-05); además comprueba el 403 en `/asignaciones` (I07). Al terminar, aunque algo falle, ejecuta `node scripts/limpiar-datos-e2e.js` del backend, que borra en una transacción todo lo que empieza por "E2E " (no toca usuarios), y comprueba que el pedido y la ruta ya no existen. Requiere Node en el PATH y el backend en `../App_DistriGo_Backen`.
+`test/integracion/entregas_backend_test.dart` (Módulo 5) prueba el flujo completo contra el backend real: crea por la API, con nombres `E2E Flutter <marca>`, una unidad, una categoría, un producto con stock, una ruta, una tienda, la asignación de hoy al repartidor de prueba y un pedido despachado; el repartidor lo ve (I06), abre su nota, confirma la entrega y el administrador lo ve entregado (TP-05); además comprueba el 403 en `/asignaciones` (I07). **I10 (Módulo 6):** crea en la misma tienda un pedido **al contado** de 1 unidad, lo despacha y lo confirma con el `RutaControlador` de la app enviando el cobro por el total; comprueba que queda entregado con **un pago de tipo contado por ese monto** (lo ve el administrador, cobrado por el repartidor), que "Cobrado hoy" del backend sube exactamente el total y que el cobro no trae saldo, límite ni crédito de la tienda. La limpieza borra también ese pago. Al terminar, aunque algo falle, ejecuta `node scripts/limpiar-datos-e2e.js` del backend, que borra en una transacción todo lo que empieza por "E2E " (no toca usuarios), y comprueba que el pedido y la ruta ya no existen. Requiere Node en el PATH y el backend en `../App_DistriGo_Backen`.
 
 | Archivo | Qué prueba |
 | --- | --- |
@@ -152,7 +152,7 @@ Las pruebas de integración leen las credenciales `TEST_REPARTIDOR_*` y `TEST_AD
 | `test/services/ruta_controlador_test.dart` | U23: estados, una sola petición, confirmación y sesión vencida |
 | `test/screens/mi_ruta_pantalla_test.dart` | W12-W14: lista, vacío, error con Reintentar, deslizar para actualizar |
 | `test/screens/entrega_detalle_pantalla_test.dart` | W15-W19: nota, confirmar, 404/409/sin red, 401, letra grande |
-| `test/integracion/entregas_backend_test.dart` | I06, I07 y TP-05 contra el backend real |
+| `test/integracion/entregas_backend_test.dart` | I06, I07, TP-05 e I10 (contado con cobro) contra el backend real |
 
 ### Alcance actual
 

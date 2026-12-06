@@ -209,6 +209,9 @@ class _Resumen extends StatelessWidget {
                 ),
             ],
           ),
+          const SizedBox(height: 2),
+          // Del resumen del backend (D14): la app no lo calcula.
+          Text(controlador.cobradoHoyTexto, style: EstilosTexto.cuerpo(tamano: 14)),
           const SizedBox(height: 8),
           ClipRRect(
             borderRadius: BorderRadius.circular(999),

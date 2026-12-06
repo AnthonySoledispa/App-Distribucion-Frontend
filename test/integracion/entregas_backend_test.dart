@@ -9,12 +9,13 @@ import 'package:distrigo_repartidor/services/api_cliente.dart';
 import 'package:distrigo_repartidor/services/auth_servicio.dart';
 import 'package:distrigo_repartidor/services/entregas_servicio.dart';
 import 'package:distrigo_repartidor/services/mensajes.dart';
+import 'package:distrigo_repartidor/services/ruta_controlador.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:http/http.dart' as http;
 
 import 'credenciales_prueba.dart';
 
-/// Módulo 5 contra el backend real (I06, I07 y TP-05 punta a punta).
+/// Módulos 5 y 6 contra el backend real (I06, I07, TP-05 punta a punta e I10).
 ///
 /// QUÉ CREA (todo por la API, con el administrador de prueba, y con nombres
 /// que empiezan por "E2E Flutter" más una marca de tiempo):
@@ -22,11 +23,14 @@ import 'credenciales_prueba.dart';
 ///   de entrada), ruta, tienda en esa ruta, asignación de HOY de esa ruta al
 ///   repartidor de prueba, un pedido de 2 unidades y su despacho (movimiento de
 ///   salida). La prueba confirma la entrega desde el servicio de la app.
+///   I10 (M6) crea además un pedido AL CONTADO de 1 unidad en la misma tienda,
+///   lo despacha y lo confirma con su cobro por el total (registra un pago de
+///   tipo contado).
 ///   No crea usuarios: usa el administrador y el repartidor de prueba.
 ///
 /// CÓMO LO LIMPIA: al final ejecuta el script del backend
 /// `node scripts/limpiar-datos-e2e.js` (el mismo que usa el panel), que en una
-/// sola transacción borra movimientos, estados, detalle y pedidos de tiendas
+/// sola transacción borra pagos, movimientos, estados, detalle y pedidos de tiendas
 /// "E2E ", asignaciones de rutas "E2E ", tiendas, rutas, productos,
 /// categorías y unidades "E2E ". Después comprueba por la API que el pedido y
 /// la ruta ya no existen. Si una prueba falla a mitad, la limpieza corre igual
@@ -48,6 +52,9 @@ void main() {
   // Ids creados (para comprobar la limpieza).
   int? pedidoId;
   int? rutaId;
+  int? tiendaId;
+  int? productoId;
+  int? pedidoContadoId;
   var limpio = false;
 
   Future<dynamic> admin(String metodo, String ruta, [Map<String, dynamic>? cuerpo]) =>
@@ -144,6 +151,7 @@ void main() {
     }) as Map;
     final ruta = await admin('POST', '/rutas', {'nombre': '$marca Ruta'}) as Map;
     rutaId = ruta['id'] as int;
+    productoId = producto['id'] as int;
     final tienda = await admin('POST', '/clientes', {
       'nombre': '$marca Tienda',
       'contacto': 'Contacto Flutter',
@@ -152,6 +160,7 @@ void main() {
       'limite_credito': 100,
       'ruta_id': rutaId,
     }) as Map;
+    tiendaId = tienda['id'] as int;
     await admin('POST', '/asignaciones', {
       'ruta_id': rutaId,
       'repartidor_id': repartidorId,
@@ -270,6 +279,66 @@ void main() {
     }
   });
 
+  test('I10 (M6, RF-44): confirmar al contado con cobro por el total -> entregado con un pago contado por ese monto', () async {
+    if (omitir()) return;
+    if (tiendaId == null || productoId == null) return markTestSkipped('No se preparó la tienda.');
+    final hoy = (await entregas.rutaDeHoy()).fecha;
+    final pedido = await admin('POST', '/pedidos', {
+      'cliente_id': tiendaId,
+      'tipo_pago': 'contado',
+      'lineas': [
+        {'producto_id': productoId, 'cantidad': 1},
+      ],
+    }) as Map;
+    pedidoContadoId = pedido['id'] as int;
+    await admin('POST', '/pedidos/$pedidoContadoId/despachar', {'ruta_id': rutaId, 'fecha_entrega': hoy});
+
+    // El total sale del pedido (la nota del repartidor), no de la tienda.
+    final antes = await entregas.detalle(pedidoContadoId!);
+    expect(antes.tipoPago, 'contado');
+    final total = antes.total;
+    expect(total, 7.25);
+    expect(antes.cobro, isNotNull);
+    expect(antes.cobro!.porCobrar, total);
+    expect(antes.cobro!.pagos, isEmpty);
+
+    // Confirma con el controlador de la app (como la pantalla), que recarga la
+    // ruta: "Cobrado hoy" lo da el backend y sube exactamente el total.
+    final ctrl = RutaControlador(servicio: entregas, observarCicloVida: false);
+    addTearDown(ctrl.dispose);
+    await ctrl.cargar();
+    final cobradoAntes = ctrl.cobradoHoy;
+    final r = await ctrl.confirmar(pedidoContadoId!, montoCobro: total, metodo: 'efectivo');
+    expect(r.exito, isTrue, reason: r.mensaje);
+    expect(r.montoCobrado, total);
+    expect(r.mensaje, Mensajes.entregaYCobro(total));
+    expect(r.nota!.entregada, isTrue);
+    expect(r.nota!.cobro!.cobrado, total);
+    expect(r.nota!.cobro!.porCobrar, 0);
+    expect(r.nota!.cobro!.pagos.single.tipo, TipoPago.contado);
+    expect(r.nota!.cobro!.pagos.single.monto, total);
+    await ctrl.cargar();
+    expect(ctrl.entregas.singleWhere((x) => x.pedidoId == pedidoContadoId).entregada, isTrue);
+    expect((ctrl.cobradoHoy * 100).round() - (cobradoAntes * 100).round(), (total * 100).round());
+
+    // El administrador lo ve entregado con un pago contado válido por el total,
+    // cobrado por el repartidor.
+    final p = await admin('GET', '/pedidos/$pedidoContadoId') as Map;
+    expect(p['estado'], 'entregado');
+    final pagos = ((p['cobro'] as Map)['pagos'] as List).cast<Map>();
+    expect(pagos, hasLength(1));
+    expect(pagos.single['tipo'], 'contado');
+    expect(num.parse('${pagos.single['monto']}'), total);
+    expect(pagos.single['metodo'], 'efectivo');
+    expect(pagos.single['estado'], 'valido');
+    expect(pagos.single['cobrado_por'], repartidorId);
+
+    // D4: el cobro que recibe el repartidor no trae saldo, límite ni crédito de la tienda.
+    final crudo = await apiRep.solicitar('GET', '/repartidor/entregas/$pedidoContadoId') as Map;
+    final claves = (crudo['cobro'] as Map).keys.cast<String>();
+    expect(claves.where((k) => RegExp('saldo|credito|limite').hasMatch(k)), isEmpty);
+  });
+
   test('limpieza: borra todo lo creado y deja la base como estaba', () async {
     if (omitir()) return;
     final conteos = await limpiar();
@@ -291,8 +360,16 @@ void main() {
         expect(e.estado, 404);
       }
     }
+    if (pedidoContadoId != null) {
+      try {
+        await admin('GET', '/pedidos/$pedidoContadoId');
+        fail('El pedido al contado E2E sigue existiendo (y su pago)');
+      } on ApiError catch (e) {
+        expect(e.estado, 404);
+      }
+    }
     final r = await entregas.rutaDeHoy();
-    expect(r.entregas.where((x) => x.pedidoId == pedidoId), isEmpty);
+    expect(r.entregas.where((x) => x.pedidoId == pedidoId || x.pedidoId == pedidoContadoId), isEmpty);
     expect(r.asignaciones.where((a) => a.rutaNombre.startsWith(marca)), isEmpty);
   });
 }

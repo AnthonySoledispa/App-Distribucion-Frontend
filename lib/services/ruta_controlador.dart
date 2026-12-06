@@ -39,6 +39,7 @@ class ResultadoConfirmacion {
     this.mensaje,
     this.nota,
     this.desactualizada = false,
+    this.montoCobrado,
   });
 
   /// Confirmada en esta petición.
@@ -53,6 +54,10 @@ class ResultadoConfirmacion {
   /// La entrega cambió en el servidor (ya entregada, ya no asignada o para
   /// otro día): hay que volver a pedir sus datos.
   final bool desactualizada;
+
+  /// Cobro registrado con esta confirmación (solo si [exito] y se envió un
+  /// cobro): el monto de este pedido, nunca un saldo de la tienda.
+  final double? montoCobrado;
 }
 
 /// Estado de "Mi ruta de hoy".
@@ -114,6 +119,13 @@ class RutaControlador extends ChangeNotifier {
     if (r == null) return '';
     return '${r.entregadas} de ${r.total} entregadas';
   }
+
+  /// Lo cobrado hoy por el repartidor, tal como lo da el resumen del backend
+  /// (`resumen.cobrado_hoy`). La app no lo suma por su cuenta.
+  double get cobradoHoy => _ruta?.cobradoHoy ?? 0;
+
+  /// "Cobrado hoy: $X" (vacío si aún no hay datos).
+  String get cobradoHoyTexto => _ruta == null ? '' : 'Cobrado hoy: ${Formato.dinero(cobradoHoy)}';
 
   /// Carga la ruta. Si ya hay una carga en curso devuelve esa misma (no
   /// dispara otra petición).
@@ -180,12 +192,26 @@ class RutaControlador extends ChangeNotifier {
     }
   }
 
-  /// Confirma una entrega. Si ya se está confirmando esa misma entrega,
-  /// devuelve el resultado de la petición en curso (no envía otra).
-  Future<ResultadoConfirmacion> confirmar(int pedidoId, {String? observacion}) {
+  /// Confirma una entrega y, si se indica [montoCobro], registra su cobro
+  /// (RF-44): al contado, el total del pedido; a crédito, un abono opcional.
+  /// Si ya se está confirmando esa misma entrega, devuelve el resultado de la
+  /// petición en curso (no envía otra).
+  Future<ResultadoConfirmacion> confirmar(
+    int pedidoId, {
+    String? observacion,
+    double? montoCobro,
+    String? metodo,
+    String? comprobante,
+  }) {
     final enCurso = _confirmaciones[pedidoId];
     if (enCurso != null) return enCurso;
-    final f = _confirmar(pedidoId, observacion).whenComplete(() {
+    final f = _confirmar(
+      pedidoId,
+      observacion: observacion,
+      montoCobro: montoCobro,
+      metodo: metodo,
+      comprobante: comprobante,
+    ).whenComplete(() {
       _confirmaciones.remove(pedidoId);
       _avisar();
     });
@@ -194,18 +220,38 @@ class RutaControlador extends ChangeNotifier {
     return f;
   }
 
-  Future<ResultadoConfirmacion> _confirmar(int pedidoId, String? observacion) async {
+  Future<ResultadoConfirmacion> _confirmar(
+    int pedidoId, {
+    String? observacion,
+    double? montoCobro,
+    String? metodo,
+    String? comprobante,
+  }) async {
     try {
-      final nota = await _servicio.confirmar(pedidoId, observacion: observacion);
+      final nota = await _servicio.confirmar(
+        pedidoId,
+        observacion: observacion,
+        montoCobro: montoCobro,
+        metodo: metodo,
+        comprobante: comprobante,
+      );
+      // Se recarga la lista: trae el estado nuevo y "Cobrado hoy" del backend.
       unawaited(_recargarDespues());
-      return ResultadoConfirmacion._(exito: true, mensaje: Mensajes.entregaConfirmada, nota: nota);
+      return ResultadoConfirmacion._(
+        exito: true,
+        mensaje: montoCobro == null ? Mensajes.entregaConfirmada : Mensajes.entregaYCobro(montoCobro),
+        nota: nota,
+        montoCobrado: montoCobro,
+      );
     } on ApiError catch (e) {
       if (e.esSesionInvalida) {
         _descartarPorSesion();
         return const ResultadoConfirmacion._(exito: false);
       }
       // Ya entregada, ya no asignada o fuera de fecha: la lista está
-      // desactualizada, se recarga para mostrar el estado real.
+      // desactualizada, se recarga para mostrar el estado real. Un 409
+      // ABONO_EXCEDE_SALDO o un 400 del cobro NO: el pedido sigue igual y el
+      // diálogo queda abierto con el error y lo escrito.
       final desactualizada = e.codigo == 'ENTREGA_NO_CONFIRMABLE' ||
           e.codigo == 'ENTREGA_NO_ENCONTRADA' ||
           e.codigo == 'ENTREGA_FUTURA';
