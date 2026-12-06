@@ -152,7 +152,7 @@ Las pruebas de integración leen las credenciales `TEST_REPARTIDOR_*` y `TEST_AD
 | `test/services/ruta_controlador_test.dart` | U23: estados, una sola petición, confirmación y sesión vencida |
 | `test/screens/mi_ruta_pantalla_test.dart` | W12-W14: lista, vacío, error con Reintentar, deslizar para actualizar |
 | `test/screens/entrega_detalle_pantalla_test.dart` | W15-W19: nota, confirmar, 404/409/sin red, 401, letra grande |
-| `test/integracion/entregas_backend_test.dart` | I06, I07, TP-05 e I10 (contado con cobro) contra el backend real |
+| `test/integracion/entregas_backend_test.dart` | I06, I07, TP-05, I08 (contrato del cobro sin saldo), I09 (403 en pagos y cuentas) e I10 (contado con cobro) contra el backend real |
 
 ### Alcance actual
 

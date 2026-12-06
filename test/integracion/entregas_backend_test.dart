@@ -15,7 +15,7 @@ import 'package:http/http.dart' as http;
 
 import 'credenciales_prueba.dart';
 
-/// Módulos 5 y 6 contra el backend real (I06, I07, TP-05 punta a punta e I10).
+/// Módulos 5 y 6 contra el backend real (I06 a I10 y TP-05 punta a punta).
 ///
 /// QUÉ CREA (todo por la API, con el administrador de prueba, y con nombres
 /// que empiezan por "E2E Flutter" más una marca de tiempo):
@@ -221,6 +221,61 @@ void main() {
       ...(crudo['cliente'] as Map).keys.cast<String>(),
     };
     expect(claves.where((k) => RegExp('saldo|credito|limite').hasMatch(k)), isEmpty);
+  });
+
+  test('I08 (D4): el contrato real de entregas/:id trae "cobro" y ninguna clave con saldo, límite o crédito', () async {
+    if (omitir()) return;
+    if (pedidoId == null) return markTestSkipped('No se preparó el pedido.');
+    final crudo = await apiRep.solicitar('GET', '/repartidor/entregas/$pedidoId') as Map;
+
+    // Forma del cobro que usa la app (M6).
+    final cobro = crudo['cobro'] as Map;
+    expect(cobro.keys.toSet(), {'tipo_pago', 'total', 'cobrado', 'por_cobrar', 'cobrable', 'metodos', 'pagos'});
+    expect(cobro['metodos'], containsAll(['efectivo', 'transferencia']));
+
+    // Se lee con los modelos de la app: pedido a crédito despachado, sin pagos.
+    final n = await entregas.detalle(pedidoId!);
+    expect(n.cobro, isNotNull);
+    expect(n.cobro!.tipoPago, 'credito');
+    expect(n.cobro!.total, 14.5);
+    expect(n.cobro!.cobrado, 0);
+    expect(n.cobro!.porCobrar, 14.5);
+    expect(n.cobro!.pagos, isEmpty);
+
+    // En TODA la respuesta (a cualquier profundidad) no hay claves de saldo,
+    // límite ni crédito de la tienda.
+    final claves = <String>[];
+    void recorrer(Object? v) {
+      if (v is Map) {
+        for (final e in v.entries) {
+          claves.add('${e.key}');
+          recorrer(e.value);
+        }
+      } else if (v is List) {
+        v.forEach(recorrer);
+      }
+    }
+
+    recorrer(crudo);
+    expect(claves.where((k) => RegExp('saldo|credito|limite|disponible').hasMatch(k)), isEmpty);
+  });
+
+  test('I09 (CA-02): con token de repartidor, /pagos y /cuentas-por-cobrar -> 403 ACCESO_DENEGADO', () async {
+    if (omitir()) return;
+    final intentos = <(String, String, Map<String, dynamic>?)>[
+      ('GET', '/pagos', null),
+      ('GET', '/cuentas-por-cobrar', null),
+      ('POST', '/pagos', {'pedido_id': pedidoId ?? 1, 'monto': 1}),
+    ];
+    for (final (metodo, ruta, cuerpo) in intentos) {
+      try {
+        await apiRep.solicitar(metodo, ruta, cuerpo: cuerpo);
+        fail('$metodo $ruta debió responder 403');
+      } on ApiError catch (e) {
+        expect(e.estado, 403, reason: '$metodo $ruta');
+        expect(e.codigo, 'ACCESO_DENEGADO', reason: '$metodo $ruta');
+      }
+    }
   });
 
   test('I07 (CA-02): con token de repartidor, /asignaciones -> 403 ACCESO_DENEGADO', () async {
