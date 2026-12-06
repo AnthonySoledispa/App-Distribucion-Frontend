@@ -7,7 +7,8 @@ import '../services/ruta_controlador.dart';
 
 /// Tarjeta de una entrega en "Mi ruta de hoy" (toda la tarjeta mide ≥ 48 px y
 /// se puede tocar). El estado y "Atrasada" se muestran como texto con icono,
-/// además del color.
+/// además del color. Junto al total, la forma de pago del pedido ("Contado" o
+/// "Crédito", RF-39); nunca el saldo ni el crédito de la tienda (D4).
 class TarjetaEntrega extends StatelessWidget {
   const TarjetaEntrega({super.key, required this.entrega, this.alTocar});
 
@@ -26,10 +27,18 @@ class TarjetaEntrega extends StatelessWidget {
     return Icons.local_shipping_outlined;
   }
 
+  /// "Contado" o "Crédito" (null si el backend no envió la forma de pago).
+  static String? textoFormaPago(String tipoPago) => switch (tipoPago) {
+    TipoPago.contado => 'Contado',
+    TipoPago.credito => 'Crédito',
+    _ => null,
+  };
+
   @override
   Widget build(BuildContext context) {
     final e = entrega;
     final etiquetas = RutaControlador.etiquetas(e);
+    final formaPago = textoFormaPago(e.tipoPago);
     final productos = e.totalLineas == 1 ? '1 producto' : '${e.totalLineas} productos';
     final borde = e.atrasada && !e.entregada
         ? ColoresDistriGO.alerta
@@ -44,6 +53,7 @@ class TarjetaEntrega extends StatelessWidget {
         ...etiquetas,
         e.numero,
         'Total ${Formato.dinero(e.total)}',
+        ?formaPago,
         if (e.entregada && e.entregadoEn != null)
           'Entregado el ${Formato.fechaHora(e.entregadoEn!)}',
       ].join(', '),
@@ -110,9 +120,17 @@ class TarjetaEntrega extends StatelessWidget {
                           color: ColoresDistriGO.texto.withValues(alpha: 0.75),
                         ),
                       ),
-                      Text(
-                        Formato.dinero(e.total),
-                        style: EstilosTexto.cuerpo(tamano: 17, negrita: true),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 4,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Text(
+                            Formato.dinero(e.total),
+                            style: EstilosTexto.cuerpo(tamano: 17, negrita: true),
+                          ),
+                          if (formaPago != null) ChipFormaPago(texto: formaPago),
+                        ],
                       ),
                     ],
                   ),
@@ -165,6 +183,44 @@ class EtiquetaEstado extends StatelessWidget {
           // en vez de desbordarse.
           Flexible(
             child: Text(texto, style: EstilosTexto.cuerpo(tamano: 13, negrita: true)),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Chip "Contado" / "Crédito" con icono y texto (no depende del color).
+class ChipFormaPago extends StatelessWidget {
+  const ChipFormaPago({super.key, required this.texto});
+
+  final String texto;
+
+  @override
+  Widget build(BuildContext context) {
+    final contado = texto == 'Contado';
+    return Container(
+      key: ValueKey('forma-pago-$texto'),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 2),
+      decoration: BoxDecoration(
+        color: ColoresDistriGO.principal.withValues(alpha: contado ? 0.08 : 0.0),
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: ColoresDistriGO.principal.withValues(alpha: 0.6)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(
+            contado ? Icons.payments_outlined : Icons.request_quote_outlined,
+            size: 15,
+            color: ColoresDistriGO.principal,
+          ),
+          const SizedBox(width: 4),
+          Flexible(
+            child: Text(
+              texto,
+              style: EstilosTexto.cuerpo(tamano: 13, negrita: true, color: ColoresDistriGO.principal),
+            ),
           ),
         ],
       ),

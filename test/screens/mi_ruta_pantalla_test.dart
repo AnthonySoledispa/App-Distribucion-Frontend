@@ -102,13 +102,13 @@ void main() {
 
     expect(
       etiqueta(7),
-      'Tienda Don Lucho 7, Av. 10 de Agosto y Bolívar, Despachado, PED-000007, Total ${Formato.dinero(25.5)}',
+      'Tienda Don Lucho 7, Av. 10 de Agosto y Bolívar, Despachado, PED-000007, Total ${Formato.dinero(25.5)}, Contado',
     );
     final hora = Formato.fechaHora(DateTime.utc(2026, 12, 3, 16));
     expect(find.text('Entregado el $hora'), findsOneWidget); // se ve…
     expect(etiqueta(8), endsWith(', Entregado el $hora')); // …y se lee
     expect(etiqueta(8), contains('Av. 10 de Agosto y Bolívar'));
-    expect(etiqueta(9), 'Tienda Don Lucho 9, Despachado, PED-000009, Total ${Formato.dinero(25.5)}');
+    expect(etiqueta(9), 'Tienda Don Lucho 9, Despachado, PED-000009, Total ${Formato.dinero(25.5)}, Contado');
     await finalizar(t, e);
   });
 

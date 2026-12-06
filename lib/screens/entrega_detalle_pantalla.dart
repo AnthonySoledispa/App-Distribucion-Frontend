@@ -7,8 +7,10 @@ import '../models/api_error.dart';
 import '../models/entrega.dart';
 import '../services/entregas_servicio.dart';
 import '../services/formato.dart';
+import '../services/formato_monto.dart';
 import '../services/mensajes.dart';
 import '../services/ruta_controlador.dart';
+import '../services/validaciones.dart';
 import '../widgets/mensaje_alerta.dart';
 import '../widgets/tarjeta_entrega.dart';
 
@@ -17,7 +19,9 @@ import '../widgets/tarjeta_entrega.dart';
 /// la confirmación pasa por él para no enviarse dos veces y para recargar la
 /// lista. Al confirmar, cierra la pantalla devolviendo el texto de éxito.
 ///
-/// No muestra saldo ni crédito de la tienda (el backend tampoco los envía).
+/// Módulo 6: sección "Cobro" (RF-44) y confirmación con el cobro del pedido.
+/// No muestra saldo ni crédito de la tienda; solo el cobro de este pedido
+/// (D4: el backend tampoco los envía).
 class EntregaDetallePantalla extends StatefulWidget {
   const EntregaDetallePantalla({super.key, required this.pedidoId});
 
@@ -180,6 +184,10 @@ class _EntregaDetallePantallaState extends State<EntregaDetallePantalla> {
           _Seccion(titulo: 'Tienda', hijos: _datosTienda(n)),
           const SizedBox(height: 16),
           _Seccion(titulo: 'Productos', hijos: [_Lineas(nota: n)]),
+          if (_SeccionCobro.seMuestra(n)) ...[
+            const SizedBox(height: 16),
+            _Seccion(titulo: 'Cobro', hijos: [_SeccionCobro(nota: n)]),
+          ],
           const SizedBox(height: 20),
           _Accion(nota: n, alConfirmar: () => _abrirConfirmacion(n)),
         ],
@@ -417,8 +425,116 @@ class _Lineas extends StatelessWidget {
   }
 }
 
+String textoMetodo(String metodo) => switch (metodo) {
+  MetodoPago.efectivo => 'Efectivo',
+  MetodoPago.transferencia => 'Transferencia',
+  _ => metodo,
+};
+
+/// Cobro de ESTE pedido (RF-44, RF-41). Nunca el saldo de la tienda.
+/// - Contado y por entregar: "Cobrar al contado: $X".
+/// - Crédito y por entregar: el abono es opcional.
+/// - Entregado: lo cobrado, los pagos y, a crédito, lo pendiente de este pedido.
+class _SeccionCobro extends StatelessWidget {
+  const _SeccionCobro({required this.nota});
+
+  final NotaEntrega nota;
+
+  /// Por entregar siempre se muestra; entregado, solo si el backend envió el cobro.
+  static bool seMuestra(NotaEntrega n) => !n.entregada || n.cobro != null;
+
+  @override
+  Widget build(BuildContext context) {
+    final n = nota;
+    final c = n.cobro;
+    final contado = n.tipoPago == TipoPago.contado;
+    final suave = ColoresDistriGO.texto.withValues(alpha: 0.75);
+
+    if (!n.entregada) {
+      if (contado) {
+        final monto = Formato.dinero(n.total);
+        return Padding(
+          padding: const EdgeInsets.only(bottom: 10),
+          child: Semantics(
+            container: true,
+            label: 'Cobrar al contado: $monto',
+            excludeSemantics: true,
+            child: Text.rich(
+              TextSpan(
+                text: 'Cobrar al contado: ',
+                children: [
+                  TextSpan(
+                    text: monto,
+                    style: EstilosTexto.titulo(tamano: 24, color: ColoresDistriGO.principal),
+                  ),
+                ],
+              ),
+              style: EstilosTexto.cuerpo(tamano: 18, negrita: true, color: ColoresDistriGO.principal),
+            ),
+          ),
+        );
+      }
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 10),
+        child: Text(
+          'Pedido a crédito. Puede registrar un abono (opcional).',
+          style: EstilosTexto.cuerpo(),
+        ),
+      );
+    }
+
+    // Entregado (c no es null: lo asegura seMuestra).
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text('Cobrado: ${Formato.dinero(c!.cobrado)}', style: EstilosTexto.cuerpo(tamano: 18, negrita: true)),
+        if (!contado) ...[
+          const SizedBox(height: 4),
+          Text('Pendiente de este pedido: ${Formato.dinero(c.porCobrar)}', style: EstilosTexto.cuerpo()),
+        ],
+        const SizedBox(height: 6),
+        if (c.pagos.isEmpty)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: Text('Sin pagos registrados.', style: EstilosTexto.cuerpo(tamano: 14, color: suave)),
+          )
+        else
+          for (final p in c.pagos)
+            Semantics(
+              container: true,
+              label: 'Pago ${p.numero}, ${Formato.dinero(p.monto)}, ${textoMetodo(p.metodo)}',
+              excludeSemantics: true,
+              child: Container(
+                constraints: const BoxConstraints(minHeight: 48),
+                padding: const EdgeInsets.symmetric(vertical: 8),
+                decoration: BoxDecoration(
+                  border: Border(top: BorderSide(color: ColoresDistriGO.texto.withValues(alpha: 0.08))),
+                ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(p.numero, style: EstilosTexto.cuerpo(negrita: true)),
+                          Text(textoMetodo(p.metodo), style: EstilosTexto.cuerpo(tamano: 14, color: suave)),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    Text(Formato.dinero(p.monto), style: EstilosTexto.cuerpo(negrita: true)),
+                  ],
+                ),
+              ),
+            ),
+      ],
+    );
+  }
+}
+
 /// "Confirmar entrega" solo si el backend dice que es confirmable; si no, el
-/// motivo con los textos de ENTREGA_*.
+/// motivo con los textos de ENTREGA_*. Al contado dice "Confirmar entrega y
+/// cobro".
 class _Accion extends StatelessWidget {
   const _Accion({required this.nota, required this.alConfirmar});
 
@@ -430,8 +546,9 @@ class _Accion extends StatelessWidget {
     final n = nota;
     if (n.confirmable) {
       final enviando = context.select<RutaControlador, bool>((c) => c.estaConfirmando(n.pedidoId));
+      final texto = n.tipoPago == TipoPago.contado ? 'Confirmar entrega y cobro' : 'Confirmar entrega';
       return _BotonAncho(
-        texto: enviando ? 'Confirmando…' : 'Confirmar entrega',
+        texto: enviando ? 'Confirmando…' : texto,
         icono: Icons.check_circle_outline,
         alPresionar: enviando ? null : alConfirmar,
       );
@@ -490,9 +607,17 @@ class _BotonAncho extends StatelessWidget {
   }
 }
 
-/// Diálogo "¿Confirmar la entrega?" con observación opcional (≤ 255, con
-/// contador). Mientras se envía no se puede cerrar ni volver a confirmar. Si
-/// falla por red u otro motivo, muestra el error y conserva lo escrito.
+/// Diálogo "¿Confirmar la entrega?" con el cobro de este pedido (M6, RF-44) y
+/// observación opcional (≤ 255, con contador).
+///
+/// - Contado: siempre envía `cobro: {monto: total, metodo, comprobante?}`. Hay
+///   que marcar "Recibí $X" para poder confirmar.
+/// - Crédito: el abono es opcional ("Registrar abono ahora"); su monto va de
+///   0,01 hasta lo pendiente de este pedido.
+/// - Transferencia exige el número de comprobante.
+/// - Errores en línea sin enviar nada. Mientras se envía no se puede cerrar ni
+///   volver a confirmar. Si falla (red, 409 del abono...) muestra el error y
+///   conserva lo escrito.
 class DialogoConfirmarEntrega extends StatefulWidget {
   const DialogoConfirmarEntrega({super.key, required this.nota, required this.observacion});
 
@@ -504,18 +629,77 @@ class DialogoConfirmarEntrega extends StatefulWidget {
 }
 
 class _DialogoConfirmarEntregaState extends State<DialogoConfirmarEntrega> {
+  final _monto = TextEditingController();
+  final _comprobante = TextEditingController();
+  final _focoMonto = FocusNode();
+  final _focoComprobante = FocusNode();
+
   bool _enviando = false;
   String? _error;
+  bool _recibido = false;
+  bool _abonar = false;
+  String _metodo = MetodoPago.efectivo;
+  String? _errorMonto;
+  String? _errorComprobante;
+
+  bool get _contado => widget.nota.tipoPago == TipoPago.contado;
+
+  /// Lo pendiente de ESTE pedido (por cobrar); sin datos de cobro, su total.
+  double get _pendiente => widget.nota.cobro?.porCobrar ?? widget.nota.total;
+
+  List<String> get _metodos {
+    final m = widget.nota.cobro?.metodos ?? MetodoPago.todos;
+    return m.isEmpty ? MetodoPago.todos : m;
+  }
+
+  bool get _conCobro => _contado || _abonar;
+
+  @override
+  void dispose() {
+    _monto.dispose();
+    _comprobante.dispose();
+    _focoMonto.dispose();
+    _focoComprobante.dispose();
+    super.dispose();
+  }
 
   Future<void> _confirmar() async {
     if (_enviando) return;
+    if (_contado && !_recibido) return;
+
+    // Validación local: sin petición si algo está mal.
+    double? monto;
+    String? errMonto;
+    String? errComp;
+    if (_contado) {
+      monto = widget.nota.total;
+    } else if (_abonar) {
+      errMonto = validarMonto(_monto.text, _pendiente);
+      if (errMonto == null) monto = Formato.parsearMonto(_monto.text);
+    }
+    final transferencia = _conCobro && _metodo == MetodoPago.transferencia;
+    if (transferencia) errComp = validarComprobante(_comprobante.text);
+    if (errMonto != null || errComp != null) {
+      setState(() {
+        _errorMonto = errMonto;
+        _errorComprobante = errComp;
+      });
+      (errMonto != null ? _focoMonto : _focoComprobante).requestFocus();
+      return;
+    }
+
     setState(() {
       _enviando = true;
       _error = null;
+      _errorMonto = null;
+      _errorComprobante = null;
     });
     final r = await context.read<RutaControlador>().confirmar(
       widget.nota.pedidoId,
       observacion: widget.observacion.text,
+      montoCobro: monto,
+      metodo: monto == null ? null : _metodo,
+      comprobante: transferencia ? _comprobante.text.trim() : null,
     );
     if (!mounted) return;
     // Éxito, datos desactualizados o sesión vencida (mensaje null): lo
@@ -530,9 +714,116 @@ class _DialogoConfirmarEntregaState extends State<DialogoConfirmarEntrega> {
     });
   }
 
+  Widget _metodosPago() {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SizedBox(height: 12),
+        Text('Método de pago', style: EstilosTexto.cuerpo(negrita: true)),
+        const SizedBox(height: 6),
+        Wrap(
+          spacing: 8,
+          runSpacing: 8,
+          children: [
+            for (final m in _metodos)
+              ChoiceChip(
+                label: Text(textoMetodo(m)),
+                selected: _metodo == m,
+                materialTapTargetSize: MaterialTapTargetSize.padded,
+                labelPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+                onSelected: _enviando
+                    ? null
+                    : (_) => setState(() {
+                          _metodo = m;
+                          _errorComprobante = null;
+                        }),
+              ),
+          ],
+        ),
+        if (_metodo == MetodoPago.transferencia) ...[
+          const SizedBox(height: 12),
+          TextField(
+            key: const ValueKey('campo-comprobante'),
+            controller: _comprobante,
+            focusNode: _focoComprobante,
+            enabled: !_enviando,
+            inputFormatters: formateadoresComprobante,
+            textCapitalization: TextCapitalization.characters,
+            decoration: InputDecoration(
+              labelText: 'N.º de comprobante',
+              errorText: _errorComprobante,
+              errorMaxLines: 3,
+            ),
+            onChanged: (_) {
+              if (_errorComprobante != null) setState(() => _errorComprobante = null);
+            },
+          ),
+        ],
+      ],
+    );
+  }
+
+  List<Widget> _cobroContado() {
+    final total = Formato.dinero(widget.nota.total);
+    return [
+      Text('Se registrará el cobro de $total al contado.', style: EstilosTexto.cuerpo()),
+      const SizedBox(height: 4),
+      CheckboxListTile(
+        key: const ValueKey('casilla-recibi'),
+        contentPadding: EdgeInsets.zero,
+        controlAffinity: ListTileControlAffinity.leading,
+        value: _recibido,
+        onChanged: _enviando ? null : (v) => setState(() => _recibido = v ?? false),
+        title: Text('Recibí $total', style: EstilosTexto.cuerpo(negrita: true)),
+      ),
+      _metodosPago(),
+    ];
+  }
+
+  List<Widget> _cobroCredito() {
+    return [
+      SwitchListTile(
+        key: const ValueKey('interruptor-abono'),
+        contentPadding: EdgeInsets.zero,
+        value: _abonar,
+        onChanged: _enviando
+            ? null
+            : (v) => setState(() {
+                  _abonar = v;
+                  _errorMonto = null;
+                  _errorComprobante = null;
+                }),
+        title: Text('Registrar abono ahora', style: EstilosTexto.cuerpo(negrita: true)),
+      ),
+      if (_abonar) ...[
+        const SizedBox(height: 4),
+        TextField(
+          key: const ValueKey('campo-monto'),
+          controller: _monto,
+          focusNode: _focoMonto,
+          enabled: !_enviando,
+          keyboardType: const TextInputType.numberWithOptions(decimal: true),
+          inputFormatters: [MontoInputFormatter()],
+          decoration: InputDecoration(
+            labelText: 'Monto del abono (\$)',
+            helperText: 'Hasta ${Formato.dinero(_pendiente)} (pendiente de este pedido)',
+            helperMaxLines: 2,
+            errorText: _errorMonto,
+            errorMaxLines: 2,
+          ),
+          onChanged: (_) {
+            if (_errorMonto != null) setState(() => _errorMonto = null);
+          },
+        ),
+        _metodosPago(),
+      ],
+    ];
+  }
+
   @override
   Widget build(BuildContext context) {
     final n = widget.nota;
+    final puedeConfirmar = !_enviando && (!_contado || _recibido);
     return PopScope(
       canPop: !_enviando,
       child: AlertDialog(
@@ -546,6 +837,8 @@ class _DialogoConfirmarEntregaState extends State<DialogoConfirmarEntrega> {
               '${n.clienteNombre} · ${n.numero} · ${Formato.dinero(n.total)}',
               style: EstilosTexto.cuerpo(negrita: true),
             ),
+            const SizedBox(height: 12),
+            ...(_contado ? _cobroContado() : _cobroCredito()),
             const SizedBox(height: 16),
             TextField(
               controller: widget.observacion,
@@ -574,7 +867,7 @@ class _DialogoConfirmarEntregaState extends State<DialogoConfirmarEntrega> {
           ),
           FilledButton(
             style: FilledButton.styleFrom(minimumSize: const Size(48, 48)),
-            onPressed: _enviando ? null : _confirmar,
+            onPressed: puedeConfirmar ? _confirmar : null,
             child: _enviando
                 ? Semantics(
                     label: 'Enviando confirmación',
