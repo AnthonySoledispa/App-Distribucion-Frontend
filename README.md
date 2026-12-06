@@ -152,6 +152,14 @@ Las pruebas de integración leen las credenciales `TEST_REPARTIDOR_*` y `TEST_AD
 | `test/services/ruta_controlador_test.dart` | U23: estados, una sola petición, confirmación y sesión vencida |
 | `test/screens/mi_ruta_pantalla_test.dart` | W12-W14: lista, vacío, error con Reintentar, deslizar para actualizar |
 | `test/screens/entrega_detalle_pantalla_test.dart` | W15-W19: nota, confirmar, 404/409/sin red, 401, letra grande |
+| `test/models/cobro_entrega_test.dart` | U24: lectura del cobro, de los pagos y de "Cobrado hoy"; sin `cobro`, sin error |
+| `test/services/cobro_servicio_test.dart` | U25: cuerpo de `confirmar` con y sin `cobro` |
+| `test/services/monto_test.dart` | U26: `parsearMonto`, `validarMonto` y `validarComprobante` |
+| `test/services/mensajes_cobro_test.dart` | U27: `ABONO_EXCEDE_SALDO`, 400 del cobro y "Entrega confirmada y cobro de $X registrado." |
+| `test/services/ruta_cobro_test.dart` | U28: el controlador envía el cobro, un 409 no recarga ni cierra, doble toque = 1 petición, "Cobrado hoy" del backend |
+| `test/services/formato_monto_test.dart` | U29: el monto no admite letras ni signos; un separador y 2 decimales |
+| `test/screens/cobro_entrega_pantalla_test.dart` | W20-W25 y W27: sección Cobro, "Recibí $X", abono, comprobante, 409, letra grande |
+| `test/screens/mi_ruta_cobro_test.dart`, `cobrado_hoy_test.dart` | W26: "Cobrado hoy" y chips Contado/Crédito; 360x640 sin desbordes |
 | `test/integracion/entregas_backend_test.dart` | I06, I07, TP-05, I08 (contrato del cobro sin saldo), I09 (403 en pagos y cuentas) e I10 (contado con cobro) contra el backend real |
 
 ### Alcance actual
@@ -166,9 +174,34 @@ Las pruebas de integración leen las credenciales `TEST_REPARTIDOR_*` y `TEST_AD
 4. **Confirmar entrega** (RF-37): diálogo de confirmación con observación opcional (hasta 255 caracteres, con contador). No se puede enviar dos veces. Al confirmar vuelve a Mi ruta con "Entrega confirmada." y la lista actualizada; en el panel el pedido pasa a *Entregado* con quién lo entregó.
 5. Si la entrega ya no se puede confirmar, no aparece el botón y se explica por qué ("Esta entrega ya estaba confirmada.", "Esta entrega es para otro día.", "Esta entrega ya no está asignada a usted."). Sin conexión, el error aparece sin perder lo escrito; con la sesión vencida, la app vuelve al login con el aviso.
 
-"Hoy" lo decide el backend en la zona del negocio (`America/Guayaquil`) y las horas se muestran en hora de Ecuador, no en la del teléfono. El cobro de las entregas llega en el Módulo 6.
+"Hoy" lo decide el backend en la zona del negocio (`America/Guayaquil`) y las horas se muestran en hora de Ecuador, no en la del teléfono. El cobro de las entregas se agregó en el Módulo 6 (abajo).
 
 **Pruebas manuales del Módulo 5:** M16 el administrador despacha y el repartidor lo ve; M17 confirmar en la app y ver *Entregado* en el panel (TP-05); M18 otro repartidor no la ve; M19 modo avión al confirmar; M20 rotar la pantalla; M21 la lista carga en menos de 3 s; M22 en un teléfono real.
+
+**Módulo 6 (cobro al entregar, RF-44, RF-39 y RF-40):** el repartidor registra el cobro de **ese pedido** al confirmar la entrega. La fecha del pago y quién cobró los pone el servidor.
+
+1. **Mi ruta de hoy:** bajo "X de Y entregadas" aparece **"Cobrado hoy: $X"**, que es lo que el backend dice que ese repartidor cobró hoy (`resumen.cobrado_hoy`); la app no lo suma. Cada tarjeta muestra el chip **Contado** o **Crédito** junto al total.
+2. **Detalle de la entrega**, sección **Cobro**:
+   - Al contado y por entregar: "Cobrar al contado: **$X**". El botón dice **"Confirmar entrega y cobro"**.
+   - A crédito y por entregar: "Pedido a crédito. Puede registrar un abono (opcional)." El botón dice "Confirmar entrega".
+   - Entregado: "Cobrado: $X", la lista de pagos (número, método y monto) y, a crédito, "Pendiente de este pedido: $Y".
+3. **Confirmar al contado:** el diálogo dice "Se registrará el cobro de $X al contado." Hay que marcar **"Recibí $X"** (sin marcarla, Confirmar queda deshabilitado) y elegir el método: **Efectivo** o **Transferencia**. Con transferencia se pide el **N.º de comprobante** (de 3 a 60 caracteres: letras, números, espacio y `- _ / . #`). La app envía siempre el cobro por el total exacto: el backend lo exige (`COBRO_CONTADO_OBLIGATORIO`, por defecto `true`) y, sin él, responde 400 "Indique el cobro de este pedido al contado: $X.".
+4. **Confirmar a crédito:** el abono es opcional. Con **"Registrar abono ahora"** aparecen el monto ("Hasta $X (pendiente de este pedido)") y el método. El campo de monto solo admite números y un separador (coma o punto), con 2 decimales como máximo: "1a2,5x05" queda "12,50" y un texto con letras no cambia el campo. Un monto en 0 o mayor que lo pendiente se avisa en el campo, sin enviar nada.
+5. **Errores:** si el servidor responde 409 `ABONO_EXCEDE_SALDO` ("El monto supera lo pendiente de este pedido.") o falla la red, el diálogo sigue abierto con el mensaje y con lo escrito; no se puede enviar dos veces. Al confirmar bien, vuelve a Mi ruta con "Entrega confirmada y cobro de $X registrado." (o "Entrega confirmada." si es a crédito sin abono), y la lista se recarga con el estado y "Cobrado hoy" nuevos.
+6. En el panel web el pedido aparece *Entregado* y el pago en **Cobros → Pagos** (tipo *Contado* o *Abono*, cobrado por el repartidor). Un pago al contado de una entrega no se puede anular.
+
+**Privacidad del saldo (D4):** la app **nunca** muestra ni recibe el saldo, el límite ni el crédito disponible de la tienda; solo el total y lo cobrado o pendiente **de este pedido** (por eso el texto dice siempre "de este pedido"). Lo comprueban I08 (ninguna clave de saldo, límite o crédito en la respuesta) y las pruebas de pantalla.
+
+**Cómo probar el cobro:**
+1. En el panel, en **Rutas del día**, asigne a su repartidor una ruta para **hoy**; cree en una tienda de esa ruta un pedido **al contado** y otro **a crédito** y despáchelos para hoy.
+2. En la app (teléfono por USB con `adb reverse`, o Chrome en el puerto 5175), entre con ese repartidor. Debe ver los dos pedidos con sus chips.
+3. **Contado:** abra el pedido, toque "Confirmar entrega y cobro", marque "Recibí $X", elija el método (con Transferencia escriba el comprobante) y confirme. En el panel, **Cobros → Pagos** muestra el pago *Contado* por el total y la sección Cobro del pedido dice "Cobrado al contado el … por …".
+4. **Crédito:** confirme con "Registrar abono ahora" y un monto menor que el total. En el panel, el saldo de la tienda baja en ese monto (**Cobros → Cuentas por cobrar**) y el administrador puede abonar el resto.
+5. "Cobrado hoy" en Mi ruta sube con cada cobro.
+
+**Compatibilidad:** una versión vieja de la app (sin `cobro`) ya **no** puede confirmar pedidos al contado mientras `COBRO_CONTADO_OBLIGATORIO` siga en `true` (recibe el 400 anterior); los pedidos a crédito siguen funcionando. Instale esta versión en los teléfonos antes de usar el cobro.
+
+**Pruebas manuales del Módulo 6:** M23 (CA-07 de punta a punta) el repartidor confirma un pedido a crédito con abono, el panel muestra el saldo reducido y el administrador abona el resto; M24 confirmar al contado y que el panel muestre "Cobrado al contado"; M25 modo avión al confirmar: se conserva el monto y no se duplican pagos; M26 teclado decimal con coma en un teléfono real; M27 rotar la pantalla con el diálogo abierto; M28 la lista y el detalle cargan en menos de 3 s.
 
 ## Documentación
 
