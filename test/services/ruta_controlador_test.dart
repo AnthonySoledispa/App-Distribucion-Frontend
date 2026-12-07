@@ -21,6 +21,13 @@ NotaEntrega notaEntregada(int id) =>
 const sinRed = ApiError(estado: 0, codigo: 'RED');
 const sesionInvalida = ApiError(estado: 401, codigo: 'TOKEN_INVALIDO');
 
+/// Las entregas 10 y 11 de `rutaHoyJson` son al contado por $25,50. Desde el
+/// Módulo 6 (RF-44) un pedido al contado se confirma siempre con su cobro por el
+/// total, como lo hará el diálogo; antes estas pruebas las confirmaban sin cobro.
+const totalContado = 25.5;
+Future<ResultadoConfirmacion> confirmarContado(RutaControlador c, int id, {String? observacion}) =>
+    c.confirmar(id, observacion: observacion, montoCobro: totalContado, metodo: 'efectivo');
+
 /// Deja que terminen las microtareas (then/finally) pendientes.
 Future<void> vaciar() => Future<void>.delayed(Duration.zero);
 
@@ -179,8 +186,8 @@ void main() {
       await c.cargar();
       srv.respuestaRuta = null;
 
-      final a = c.confirmar(11, observacion: 'ok');
-      final b = c.confirmar(11, observacion: 'otra');
+      final a = confirmarContado(c, 11, observacion: 'ok');
+      final b = confirmarContado(c, 11, observacion: 'otra');
       expect(identical(a, b), isTrue);
       expect(srv.llamadasConfirmar, 1);
       expect(c.estaConfirmando(11), isTrue);
@@ -188,10 +195,12 @@ void main() {
       srv.confirmaciones.single.$3.complete(notaEntregada(11));
       final r = await a;
       expect(r.exito, isTrue);
-      expect(r.mensaje, 'Entrega confirmada.');
+      expect(r.mensaje, 'Entrega confirmada y cobro de \$25,50 registrado.');
+      expect(r.montoCobrado, totalContado);
       expect(r.nota!.entregada, isTrue);
       expect(c.estaConfirmando(11), isFalse);
       expect(srv.confirmaciones.single.$2, 'ok');
+      expect(srv.cobros.single, {'montoCobro': totalContado, 'metodo': 'efectivo', 'comprobante': null});
 
       // Tras confirmar se recarga la lista una vez.
       await vaciar();
@@ -202,8 +211,9 @@ void main() {
     test('confirmar entregas distintas en paralelo sí envía ambas', () async {
       srv.respuestaConfirmar = notaEntregada;
       srv.respuestaRuta = () => ruta();
-      final rs = await Future.wait([c.confirmar(10), c.confirmar(11)]);
+      final rs = await Future.wait([confirmarContado(c, 10), confirmarContado(c, 11)]);
       expect(srv.llamadasConfirmar, 2);
+      expect(srv.cobros.every((x) => x['montoCobro'] == totalContado), isTrue);
       expect(rs.every((r) => r.exito), isTrue);
     });
 
@@ -212,7 +222,7 @@ void main() {
       // el cambio, así que se encola otra al terminar esa.
       final carga = c.cargar();
       srv.respuestaConfirmar = notaEntregada;
-      await c.confirmar(11);
+      await confirmarContado(c, 11);
       expect(srv.llamadasRuta, 1);
       srv.rutas.single.complete(ruta());
       await carga;
@@ -234,7 +244,7 @@ void main() {
             codigo: 'ENTREGA_NO_CONFIRMABLE',
             detalles: {'estado': 'entregado'},
           );
-      final r = await c.confirmar(11);
+      final r = await confirmarContado(c, 11);
       expect(r.exito, isFalse);
       expect(r.mensaje, 'Esta entrega ya estaba confirmada.');
       expect(r.desactualizada, isTrue);
@@ -244,7 +254,7 @@ void main() {
 
     test('404 ya no asignada -> mensaje y recarga', () async {
       srv.respuestaConfirmar = (_) => throw const ApiError(estado: 404, codigo: 'ENTREGA_NO_ENCONTRADA');
-      final r = await c.confirmar(11);
+      final r = await confirmarContado(c, 11);
       expect(r.mensaje, 'Esta entrega ya no está asignada a usted.');
       expect(r.desactualizada, isTrue);
       await vaciar();
@@ -253,7 +263,7 @@ void main() {
 
     test('sin red -> mensaje, sin recargar y se puede reintentar', () async {
       srv.respuestaConfirmar = (_) => throw sinRed;
-      final r = await c.confirmar(11);
+      final r = await confirmarContado(c, 11);
       expect(r.exito, isFalse);
       expect(r.mensaje, startsWith('No se pudo conectar'));
       expect(r.desactualizada, isFalse, reason: 'sin red no cambia nada en el servidor');
@@ -261,12 +271,12 @@ void main() {
       expect(srv.llamadasRuta, 1);
       expect(c.estaConfirmando(11), isFalse);
       srv.respuestaConfirmar = notaEntregada;
-      expect((await c.confirmar(11)).exito, isTrue);
+      expect((await confirmarContado(c, 11)).exito, isTrue);
     });
 
     test('sesión vencida al confirmar -> sin mensaje, datos descartados', () async {
       srv.respuestaConfirmar = (_) => throw sesionInvalida;
-      final r = await c.confirmar(11);
+      final r = await confirmarContado(c, 11);
       expect(r.exito, isFalse);
       expect(r.mensaje, isNull);
       expect(c.estado, EstadoRuta.sesionVencida);

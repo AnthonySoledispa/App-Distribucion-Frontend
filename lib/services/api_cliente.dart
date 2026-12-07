@@ -107,6 +107,24 @@ class ApiCliente {
     throw error;
   }
 
+  /// Plan R2: sube [bytes] con PUT a una URL firmada del almacenamiento (R2),
+  /// con las [cabeceras] que dio el backend y **sin** el token de la sesión.
+  /// Cualquier fallo (red, tiempo agotado o respuesta que no sea 2xx) lanza
+  /// `ApiError(0, 'SUBIDA_FALLIDA')`. La subida tiene más tiempo que una
+  /// petición normal (4 veces el máximo) porque los datos móviles pueden ser lentos.
+  Future<void> subir(String url, List<int> bytes, Map<String, String> cabeceras) async {
+    final peticion = http.Request('PUT', Uri.parse(url))
+      ..headers.addAll(cabeceras)
+      ..bodyBytes = bytes;
+    try {
+      final flujo = await _cliente.send(peticion).timeout(_tiempoMaximo * 4);
+      final respuesta = await http.Response.fromStream(flujo).timeout(_tiempoMaximo * 4);
+      if (respuesta.statusCode < 200 || respuesta.statusCode >= 300) throw const FormatException();
+    } catch (_) {
+      throw const ApiError(estado: 0, codigo: 'SUBIDA_FALLIDA');
+    }
+  }
+
   List<Map<String, String>> _leerErrores(dynamic crudo) {
     if (crudo is! List) return const [];
     return [

@@ -78,6 +78,9 @@ Future<void> abrirDetalle(WidgetTester t) async {
   // nombre de la tienda (arriba de la tarjeta).
   final nombre = find.descendant(of: tarjeta, matching: find.text('Tienda Don Lucho 11'));
   await t.ensureVisible(nombre);
+  // ensureVisible solo pide el desplazamiento: hay que dejar que se aplique
+  // antes de tocar (si no, el toque usa la posición anterior).
+  await t.pumpAndSettle();
   await t.tap(nombre);
   await t.pumpAndSettle();
 }

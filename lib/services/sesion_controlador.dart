@@ -59,6 +59,10 @@ class SesionControlador extends ChangeNotifier {
   bool _mostrarAviso = false;
   String? _errorAviso;
 
+  /// Plan Firebase: se llama al cerrar sesión, ANTES del logout (con el token aún válido),
+  /// para borrar el token de notificaciones del teléfono. Si falla, la salida sigue igual.
+  Future<void> Function()? antesDeCerrarSesion;
+
   EstadoSesion get estado => _estado;
   Usuario? get usuario => _sesion?.usuario;
   String? get token => _sesion?.token;
@@ -158,6 +162,11 @@ class SesionControlador extends ChangeNotifier {
   Future<void> cerrarSesion() async {
     if (_sesion != null) {
       _cerrando = true;
+      try {
+        await antesDeCerrarSesion?.call();
+      } catch (_) {
+        // No bloquea la salida.
+      }
       try {
         await _auth.logout();
       } catch (_) {

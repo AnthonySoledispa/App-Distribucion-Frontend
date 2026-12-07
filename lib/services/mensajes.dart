@@ -1,4 +1,5 @@
 import '../models/api_error.dart';
+import 'formato.dart';
 
 /// Textos en español según el código del backend (el backend los envía sin tildes).
 class Mensajes {
@@ -26,6 +27,25 @@ class Mensajes {
   static const entregaConfirmada = 'Entrega confirmada.';
   static const sinEntregasHoy = 'No tiene entregas asignadas para hoy.';
 
+  // Módulo 6: cobro al confirmar la entrega.
+  static const abonoExcedeSaldo = 'El monto supera lo pendiente de este pedido.';
+
+  // Plan R2: foto del comprobante de una transferencia.
+  static const subidaFallida =
+      'No se pudo subir la foto del comprobante. Intente de nuevo o quite la foto.';
+  static const almacenamientoNoConfigurado =
+      'Por ahora el servidor no recibe fotos de comprobante. Quite la foto y confirme sin ella.';
+  static const almacenamientoNoDisponible =
+      'No se pudo contactar el almacenamiento de comprobantes. Intente de nuevo o quite la foto.';
+  static const comprobanteYaUsado =
+      'Esta foto ya está vinculada a otro pago. Vuelva a adjuntarla.';
+  static const comprobanteNoPermitido =
+      'Esta entrega ya no admite un comprobante.';
+
+  /// SnackBar tras confirmar con cobro: "Entrega confirmada y cobro de $X registrado.".
+  static String entregaYCobro(double monto) =>
+      'Entrega confirmada y cobro de ${Formato.dinero(monto)} registrado.';
+
   static const flashInactividad =
       'Su sesión expiró por inactividad. Inicie sesión nuevamente.';
   static const flashExpirada = 'Su sesión expiró. Inicie sesión nuevamente.';
@@ -44,7 +64,25 @@ class Mensajes {
       case 'DEMASIADOS_INTENTOS':
         return e.mensaje.isNotEmpty ? e.mensaje : demasiadosIntentos;
       case 'VALIDACION':
+        // Un error del cobro (p. ej. "En un pedido al contado se cobra el total: $X.") se muestra tal cual.
+        for (final err in e.errores) {
+          final campo = err['campo'] ?? '';
+          final texto = err['mensaje'] ?? '';
+          if ((campo == 'cobro' || campo.startsWith('cobro.')) && texto.isNotEmpty) return texto;
+        }
         return validacion;
+      case 'ABONO_EXCEDE_SALDO':
+        return abonoExcedeSaldo;
+      case 'SUBIDA_FALLIDA':
+        return subidaFallida;
+      case 'ALMACENAMIENTO_NO_CONFIGURADO':
+        return almacenamientoNoConfigurado;
+      case 'ALMACENAMIENTO_NO_DISPONIBLE':
+        return almacenamientoNoDisponible;
+      case 'COMPROBANTE_YA_USADO':
+        return comprobanteYaUsado;
+      case 'COMPROBANTE_NO_PERMITIDO':
+        return comprobanteNoPermitido;
       case 'RED':
       case 'TIEMPO_AGOTADO':
         return sinConexion;
