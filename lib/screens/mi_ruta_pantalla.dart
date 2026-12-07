@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../config/tema.dart';
+import '../services/avisos_controlador.dart';
 import '../services/entregas_servicio.dart';
 import '../services/formato.dart';
 import '../services/mensajes.dart';
@@ -22,9 +23,72 @@ class MiRutaPantalla extends StatelessWidget {
     return ChangeNotifierProvider<RutaControlador>(
       create: (ctx) =>
           RutaControlador(servicio: ctx.read<EntregasServicio>())..cargar(),
-      child: const _ContenidoMiRuta(),
+      child: const _EscuchaAvisos(child: _ContenidoMiRuta()),
     );
   }
+}
+
+/// Plan Firebase (D-F4): aviso con la app abierta -> SnackBar y recarga de la lista;
+/// aviso tocado con la app en segundo plano -> vuelve a "Mi ruta de hoy" y recarga.
+/// Sin [AvisosControlador] (pruebas antiguas, web) no hace nada.
+class _EscuchaAvisos extends StatefulWidget {
+  const _EscuchaAvisos({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_EscuchaAvisos> createState() => _EscuchaAvisosState();
+}
+
+class _EscuchaAvisosState extends State<_EscuchaAvisos> {
+  AvisosControlador? _avisos;
+  int _avisoVisto = 0;
+  int _abrirVisto = 0;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final a = Provider.of<AvisosControlador?>(context, listen: false);
+    if (identical(a, _avisos)) return;
+    _avisos?.removeListener(_alCambiar);
+    _avisos = a;
+    if (a == null) return;
+    // Lo anterior a esta pantalla ya no hace falta: al abrirse carga la ruta.
+    _avisoVisto = a.versionAviso;
+    _abrirVisto = a.versionAbrirRuta;
+    a.addListener(_alCambiar);
+  }
+
+  @override
+  void dispose() {
+    _avisos?.removeListener(_alCambiar);
+    super.dispose();
+  }
+
+  void _alCambiar() {
+    final a = _avisos;
+    if (a == null || !mounted) return;
+    final ruta = context.read<RutaControlador>();
+    if (a.versionAbrirRuta != _abrirVisto) {
+      _abrirVisto = a.versionAbrirRuta;
+      // Cierra el detalle de una entrega si estaba abierto (no los diálogos, como el de inactividad).
+      Navigator.of(context).popUntil((r) => r.isFirst || r is PopupRoute);
+      ruta.refrescar();
+    }
+    if (a.versionAviso != _avisoVisto) {
+      _avisoVisto = a.versionAviso;
+      final texto = a.ultimoAviso?.textoCorto ?? '';
+      if (texto.isNotEmpty) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(SnackBar(content: Text(texto), duration: const Duration(seconds: 6)));
+      }
+      ruta.refrescar();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }
 
 class _ContenidoMiRuta extends StatelessWidget {

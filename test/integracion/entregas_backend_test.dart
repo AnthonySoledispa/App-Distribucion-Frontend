@@ -10,6 +10,7 @@ import 'package:distrigo_repartidor/models/entrega.dart';
 import 'package:distrigo_repartidor/models/foto_comprobante.dart';
 import 'package:distrigo_repartidor/services/api_cliente.dart';
 import 'package:distrigo_repartidor/services/auth_servicio.dart';
+import 'package:distrigo_repartidor/services/dispositivo_servicio.dart';
 import 'package:distrigo_repartidor/services/entregas_servicio.dart';
 import 'package:distrigo_repartidor/services/mensajes.dart';
 import 'package:distrigo_repartidor/services/ruta_controlador.dart';
@@ -526,6 +527,31 @@ void main() {
     } on ApiError catch (e) {
       expect(e.estado, 409);
     }
+  });
+
+  test('I12 (plan Firebase): PUT y DELETE /repartidor/dispositivo con el backend real', () async {
+    if (omitir()) return;
+    final dispositivo = DispositivoServicio(apiRep);
+    final token = 'i12-flutter-${DateTime.now().millisecondsSinceEpoch}:APA91b_prueba';
+    await dispositivo.registrar(token); // 200 (lanza ApiError si no)
+    await dispositivo.registrar(token); // repetirlo no falla
+    // Token con caracteres no permitidos -> 400 VALIDACION en el campo token.
+    try {
+      await dispositivo.registrar('token con espacios');
+      fail('Debió responder 400');
+    } on ApiError catch (e) {
+      expect(e.estado, 400);
+      expect(e.codigo, 'VALIDACION');
+    }
+    // El administrador no puede registrar un dispositivo.
+    try {
+      await DispositivoServicio(apiAdmin).registrar(token);
+      fail('Debió responder 403');
+    } on ApiError catch (e) {
+      expect(e.estado, 403);
+    }
+    expect(await apiRep.solicitar('DELETE', '/repartidor/dispositivo'), {'borrado': true});
+    expect(await apiRep.solicitar('DELETE', '/repartidor/dispositivo'), {'borrado': false});
   });
 
   test('limpieza: borra todo lo creado y deja la base como estaba', () async {

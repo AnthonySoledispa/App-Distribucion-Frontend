@@ -7,7 +7,10 @@ import 'config/config_api.dart';
 import 'services/almacen_sesion.dart';
 import 'services/api_cliente.dart';
 import 'services/auth_servicio.dart';
+import 'services/avisos_controlador.dart';
+import 'services/dispositivo_servicio.dart';
 import 'services/entregas_servicio.dart';
+import 'services/notificaciones_firebase.dart';
 import 'services/sesion_controlador.dart';
 
 void main() {
@@ -26,10 +29,20 @@ void main() {
     almacen: AlmacenSesionSeguro(),
   )..iniciar();
 
+  // Plan Firebase: avisos push (solo Android con google-services.json; en web y Windows no hace nada).
+  final avisos = AvisosControlador(
+    sesion: sesion,
+    notificaciones: NotificacionesFirebase(),
+    dispositivo: DispositivoServicio(api),
+  );
+  sesion.antesDeCerrarSesion = avisos.antesDeCerrarSesion;
+  avisos.iniciar();
+
   runApp(
     MultiProvider(
       providers: [
         ChangeNotifierProvider<SesionControlador>.value(value: sesion),
+        ChangeNotifierProvider<AvisosControlador>.value(value: avisos),
         // Usa el mismo ApiCliente: un 401 de sesión inválida lo resuelve SesionControlador.
         Provider<EntregasServicio>.value(value: EntregasServicio(api)),
       ],

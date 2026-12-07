@@ -162,7 +162,9 @@ Las pruebas de integración leen las credenciales `TEST_REPARTIDOR_*` y `TEST_AD
 | `test/screens/mi_ruta_cobro_test.dart`, `cobrado_hoy_test.dart` | W26: "Cobrado hoy" y chips Contado/Crédito; 360x640 sin desbordes |
 | `test/services/foto_comprobante_test.dart` | U30-U32 (plan R2): tipo de la foto por sus primeros bytes y 5 MB; pedir URL, subir sin token (`SUBIDA_FALLIDA`) y `cobro.archivo`; el controlador sube antes de confirmar y no confirma si la subida falla |
 | `test/screens/foto_comprobante_pantalla_test.dart` | W28-W30 (plan R2): "Adjuntar foto (opcional)" solo con Transferencia, Cámara o Galería, miniatura y Quitar; "Subiendo comprobante…"; error de subida sin confirmar y reintento; servidor sin almacenamiento; letra al 200 % |
-| `test/integracion/entregas_backend_test.dart` | I06, I07, TP-05, I08 (contrato del cobro sin saldo), I09 (403 en pagos y cuentas), I10 (contado con cobro) e I11 (plan R2: transferencia con foto, con R2 simulado y un segundo backend en el puerto 3122) contra el backend real |
+| `test/services/avisos_controlador_test.dart` | U33-U43 (plan Firebase): registrar el token tras el login y con sesión guardada (una vez por sesión), token renovado, permiso negado y sin token, PUT fallido sin afectar la sesión, nada en web/Windows, DELETE antes del logout y logout aunque el DELETE falle o tarde, avisos con la app abierta y tocados |
+| `test/screens/avisos_pantalla_test.dart` | W31-W33 (plan Firebase): aviso con la app abierta -> SnackBar y recarga; tocar el aviso con otra pantalla encima vuelve a Mi ruta y recarga; permiso negado sin errores |
+| `test/integracion/entregas_backend_test.dart` | I06, I07, TP-05, I08 (contrato del cobro sin saldo), I09 (403 en pagos y cuentas), I10 (contado con cobro), I11 (plan R2: transferencia con foto, con R2 simulado y un segundo backend en el puerto 3122) e I12 (plan Firebase: PUT/DELETE `/repartidor/dispositivo`, 400 y 403) contra el backend real |
 
 ### Alcance actual
 
@@ -200,6 +202,13 @@ Las pruebas de integración leen las credenciales `TEST_REPARTIDOR_*` y `TEST_AD
 - La foto es opcional: el número de comprobante sigue siendo lo obligatorio. El administrador la ve con **"Ver comprobante"** en el panel.
 - **Almacenamiento:** el backend usa Cloudflare R2 o, en desarrollo, **SeaweedFS** en la PC (`http://127.0.0.1:8333`; vea "Almacenamiento local sin Cloudflare" en el README del backend). Con el teléfono por USB y SeaweedFS agregue también `adb reverse tcp:8333 tcp:8333`, porque la foto se sube directo a esa dirección. Sin almacenamiento, la app avisa y se confirma sin foto.
 - **Prueba manual en el teléfono (M29):** con el backend apuntado al almacenamiento (SeaweedFS o R2), confirme un pedido por transferencia con una foto tomada con la **Cámara** y otro con una de la **Galería**; en el panel, "Ver comprobante" debe abrir cada foto. Repita en modo avión: debe salir el error de subida y la entrega seguir pendiente.
+
+**Avisos push (plan Firebase, solo Android):** el teléfono avisa cuando el administrador despacha un pedido al repartidor o le asigna, cambia o quita una ruta (de hoy en adelante). El aviso trae número de pedido, tienda, ruta y fecha, **nunca montos**.
+- Al entrar (login o sesión guardada), en Android 13 o más la app pide **una sola vez** el permiso "Notificaciones". Si lo niega, todo funciona igual, sin avisos (se puede activar después en Ajustes del teléfono).
+- La app registra el token del teléfono en el backend (`PUT /repartidor/dispositivo`) y lo vuelve a registrar si Firebase lo renueva. Al **cerrar sesión** lo borra (`DELETE`) antes del logout; si no hay red, sale igual (la sesión cerrada ya no recibe avisos).
+- **Con la app abierta**, el aviso aparece como un mensaje abajo ("Nuevo pedido para hoy: PED-000123 · Tienda · Ruta") y la lista se recarga. **Con la app cerrada o en segundo plano**, aparece en la barra de notificaciones; al tocarlo se abre Mi ruta de hoy, recargada (si la sesión venció, pide iniciar sesión).
+- Los avisos del mismo día se agrupan: si despachan varios pedidos seguidos, se ve el último.
+- **Requisitos:** un teléfono con **Google Play** y el archivo `android/app/google-services.json` del proyecto de Firebase (no se sube al repositorio, está en `.gitignore`). Sin ese archivo la app compila y funciona igual, sin avisos. En el navegador (5175) y en Windows no hay avisos. El backend debe tener `FIREBASE_CREDENCIALES` (vea "Notificaciones push" en el README del backend).
 
 **Privacidad del saldo (D4):** la app **nunca** muestra ni recibe el saldo, el límite ni el crédito disponible de la tienda; solo el total y lo cobrado o pendiente **de este pedido** (por eso el texto dice siempre "de este pedido"). Lo comprueban I08 (ninguna clave de saldo, límite o crédito en la respuesta) y las pruebas de pantalla.
 

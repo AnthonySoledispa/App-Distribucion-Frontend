@@ -1,5 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- Plan Firebase: Android 13 o mas pide este permiso para mostrar avisos de nuevos pedidos y rutas. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <application
         android:label="DistriGO"
         android:allowBackup="false"

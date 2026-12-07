@@ -4,6 +4,12 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+// Plan Firebase: google-services.json lo descarga cada desarrollador de la consola de Firebase y NO se sube al
+// repositorio (.gitignore). Sin ese archivo la app compila igual y funciona sin notificaciones push.
+if (file("google-services.json").exists()) {
+    apply(plugin = "com.google.gms.google-services")
+}
+
 android {
     namespace = "ec.edu.espam.distrigo_repartidor"
     compileSdk = flutter.compileSdkVersion

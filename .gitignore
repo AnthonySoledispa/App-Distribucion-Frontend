@@ -52,3 +52,8 @@ app.*.map.json
 .env.*
 !.env.example
 coverage/
+
+# Plan Firebase: configuracion del proyecto de Firebase (la descarga cada desarrollador)
+android/app/google-services.json
+**/google-services.json
+**/GoogleService-Info.plist
