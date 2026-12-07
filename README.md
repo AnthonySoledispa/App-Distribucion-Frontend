@@ -209,6 +209,12 @@ Las pruebas de integración leen las credenciales `TEST_REPARTIDOR_*` y `TEST_AD
 - **Con la app abierta**, el aviso aparece como un mensaje abajo ("Nuevo pedido para hoy: PED-000123 · Tienda · Ruta") y la lista se recarga. **Con la app cerrada o en segundo plano**, aparece en la barra de notificaciones; al tocarlo se abre Mi ruta de hoy, recargada (si la sesión venció, pide iniciar sesión).
 - Los avisos del mismo día se agrupan: si despachan varios pedidos seguidos, se ve el último.
 - **Requisitos:** un teléfono con **Google Play** y el archivo `android/app/google-services.json` del proyecto de Firebase (no se sube al repositorio, está en `.gitignore`). Sin ese archivo la app compila y funciona igual, sin avisos. En el navegador (5175) y en Windows no hay avisos. El backend debe tener `FIREBASE_CREDENCIALES` (vea "Notificaciones push" en el README del backend).
+- **APK para el teléfono por USB** (con `adb reverse tcp:3000 tcp:3000`): compile con la dirección del backend; sin `API_URL` la app busca el emulador (`10.0.2.2`) y dice que no puede conectarse con el servidor:
+  ```
+  flutter build apk --debug --dart-define=API_URL=http://127.0.0.1:3000/api
+  adb install -r build/app/outputs/flutter-apk/app-debug.apk
+  ```
+- **Prueba manual en el teléfono (M30, hecha el 07/12/2026 en un Honor con Android 15):** (A) app abierta en Mi ruta + despacho para hoy → mensaje abajo y la lista se recarga; (B) app en segundo plano + otro despacho → notificación arriba que abre Mi ruta; (C) app cerrada + despacho para mañana → "Nuevo pedido para el dd/mm" que abre la app; (D) cerrar sesión + despacho → no llega nada (el teléfono queda dado de baja en el backend). En algunos Honor, si con la app cerrada no llegan, permita en Ajustes → Batería que DistriGO se inicie automáticamente.
 
 **Privacidad del saldo (D4):** la app **nunca** muestra ni recibe el saldo, el límite ni el crédito disponible de la tienda; solo el total y lo cobrado o pendiente **de este pedido** (por eso el texto dice siempre "de este pedido"). Lo comprueban I08 (ninguna clave de saldo, límite o crédito en la respuesta) y las pruebas de pantalla.
 
