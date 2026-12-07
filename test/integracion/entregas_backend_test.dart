@@ -1,10 +1,13 @@
 @Tags(['integracion'])
 library;
 
+import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:distrigo_repartidor/models/api_error.dart';
 import 'package:distrigo_repartidor/models/entrega.dart';
+import 'package:distrigo_repartidor/models/foto_comprobante.dart';
 import 'package:distrigo_repartidor/services/api_cliente.dart';
 import 'package:distrigo_repartidor/services/auth_servicio.dart';
 import 'package:distrigo_repartidor/services/entregas_servicio.dart';
@@ -26,6 +29,11 @@ import 'credenciales_prueba.dart';
 ///   I10 (M6) crea además un pedido AL CONTADO de 1 unidad en la misma tienda,
 ///   lo despacha y lo confirma con su cobro por el total (registra un pago de
 ///   tipo contado).
+///   I11 (plan R2) crea otro pedido AL CONTADO de 1 unidad, lo despacha y lo
+///   confirma por transferencia con una foto del comprobante. Para eso levanta
+///   un R2 SIMULADO (servidor HTTP local en un puerto libre) y un segundo backend
+///   en el puerto 3122 apuntado a él (`R2_ENDPOINT`), con la misma base. Al
+///   terminar detiene los dos. El registro del archivo lo borra la limpieza.
 ///   No crea usuarios: usa el administrador y el repartidor de prueba.
 ///
 /// CÓMO LO LIMPIA: al final ejecuta el script del backend
@@ -392,6 +400,132 @@ void main() {
     final crudo = await apiRep.solicitar('GET', '/repartidor/entregas/$pedidoContadoId') as Map;
     final claves = (crudo['cobro'] as Map).keys.cast<String>();
     expect(claves.where((k) => RegExp('saldo|credito|limite').hasMatch(k)), isEmpty);
+  });
+
+  test('I11 (plan R2): transferencia con foto -> se sube a R2 (simulado), el backend la verifica y el pago queda con archivo', () async {
+    if (omitir()) return;
+    if (tiendaId == null || productoId == null) return markTestSkipped('No se preparó la tienda.');
+
+    // ---- R2 simulado: PUT de la app; HEAD, GET con Range y GET de lectura del backend ----
+    const bucket = 'distrigo-comprobantes-flutter';
+    final objetos = <String, (Uint8List, String?)>{};
+    final llamadas = <String>[];
+    final r2 = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => r2.close(force: true));
+    r2.listen((req) async {
+      final partes = await req.fold<BytesBuilder>(BytesBuilder(), (b, d) => b..add(d));
+      final llave = Uri.decodeComponent(req.uri.path.replaceFirst('/$bucket/', ''));
+      llamadas.add('${req.method} $llave');
+      final res = req.response;
+      final o = objetos[llave];
+      if (req.method == 'PUT') {
+        objetos[llave] = (partes.takeBytes(), req.headers.contentType?.mimeType);
+        res.statusCode = 200;
+      } else if (req.method == 'DELETE') {
+        objetos.remove(llave);
+        res.statusCode = 204;
+      } else if (o == null) {
+        res.statusCode = 404;
+      } else if (req.method == 'HEAD') {
+        res.headers.set('content-type', o.$2 ?? 'application/octet-stream');
+        res.contentLength = o.$1.length;
+      } else {
+        res.headers.set('content-type', o.$2 ?? 'application/octet-stream');
+        final m = RegExp(r'^bytes=(\d+)-(\d+)$').firstMatch(req.headers.value('range') ?? '');
+        if (m == null) {
+          res.add(o.$1);
+        } else {
+          final desde = int.parse(m[1]!);
+          final hasta = (int.parse(m[2]!) + 1).clamp(0, o.$1.length);
+          res.statusCode = 206;
+          res.headers.set('content-range', 'bytes $desde-${hasta - 1}/${o.$1.length}');
+          res.add(o.$1.sublist(desde, hasta));
+        }
+      }
+      await res.close();
+    });
+
+    // ---- Segundo backend (3122) con R2 apuntado al simulado; misma base y mismo .env ----
+    const puerto = 3122;
+    final backend = await Process.start(
+      'node',
+      ['src/server.js'],
+      workingDirectory: '../App_DistriGo_Backen',
+      environment: {
+        'PUERTO': '$puerto',
+        'HOST': '127.0.0.1',
+        'R2_ACCOUNT_ID': '0123456789abcdef0123456789abcdef',
+        'R2_ACCESS_KEY_ID': 'AKPRUEBAFLUTTER',
+        'R2_SECRET_ACCESS_KEY': 'secreto-de-prueba-no-real',
+        'R2_BUCKET': bucket,
+        'R2_ENDPOINT': 'http://127.0.0.1:${r2.port}',
+      },
+    );
+    addTearDown(backend.kill);
+    unawaited(backend.stdout.drain<void>());
+    unawaited(backend.stderr.drain<void>());
+    final baseR2 = 'http://127.0.0.1:$puerto/api';
+    var arranco = false;
+    for (var i = 0; i < 60 && !arranco; i++) {
+      try {
+        arranco = (await cliente.get(Uri.parse('$baseR2/salud'))).statusCode == 200;
+      } catch (_) {}
+      if (!arranco) await Future<void>.delayed(const Duration(milliseconds: 250));
+    }
+    expect(arranco, isTrue, reason: 'el backend de prueba con R2 no arrancó en $puerto');
+    final apiRepR2 = ApiCliente(cliente: cliente, baseUrl: baseR2, tokenProvider: () => tokenRep);
+    final apiAdminR2 = ApiCliente(cliente: cliente, baseUrl: baseR2, tokenProvider: () => tokenAdmin);
+
+    // ---- Pedido al contado despachado hoy ----
+    final hoy = (await entregas.rutaDeHoy()).fecha;
+    final pedido = await admin('POST', '/pedidos', {
+      'cliente_id': tiendaId,
+      'tipo_pago': 'contado',
+      'lineas': [
+        {'producto_id': productoId, 'cantidad': 1},
+      ],
+    }) as Map;
+    final pedidoR2Id = pedido['id'] as int;
+    await admin('POST', '/pedidos/$pedidoR2Id/despachar', {'ruta_id': rutaId, 'fecha_entrega': hoy});
+
+    // ---- La app confirma por transferencia con la foto (como la pantalla) ----
+    final bytes = Uint8List.fromList([0xFF, 0xD8, 0xFF, 0xE0, ...List.filled(2996, 0x41)]);
+    final foto = FotoComprobante.revisar(bytes, nombre: 'comprobante.jpg').foto!;
+    final ctrl = RutaControlador(servicio: EntregasServicio(apiRepR2), observarCicloVida: false);
+    addTearDown(ctrl.dispose);
+    final r = await ctrl.confirmar(pedidoR2Id, montoCobro: 7.25, metodo: 'transferencia', comprobante: 'TRX-E2E-R2', foto: foto);
+    expect(r.exito, isTrue, reason: r.mensaje);
+    expect(r.nota!.entregada, isTrue);
+
+    // R2 recibió la foto tal cual y el backend la verificó (HEAD y GET con Range) antes de vincularla.
+    expect(objetos, hasLength(1));
+    final llave = objetos.keys.single;
+    expect(llave, matches(RegExp(r'^comprobantes/\d{4}/\d{2}/[0-9a-f-]{36}\.jpg$')));
+    expect(objetos[llave]!.$1, bytes);
+    expect(objetos[llave]!.$2, 'image/jpeg');
+    expect(llamadas, containsAllInOrder(['PUT $llave', 'HEAD $llave', 'GET $llave']));
+
+    // El administrador ve el pago por transferencia con archivo y puede abrirlo.
+    final p = await admin('GET', '/pedidos/$pedidoR2Id') as Map;
+    expect(p['estado'], 'entregado');
+    final pago = ((p['cobro'] as Map)['pagos'] as List).cast<Map>().single;
+    expect(pago['metodo'], 'transferencia');
+    expect(pago['comprobante'], 'TRX-E2E-R2');
+    expect(pago['tiene_archivo'], isTrue);
+    final lectura = await apiAdminR2.solicitar('GET', '/pagos/${pago['id']}/comprobante') as Map;
+    final archivo = await cliente.get(Uri.parse(lectura['url_lectura'] as String));
+    expect(archivo.statusCode, 200);
+    expect(archivo.bodyBytes, bytes);
+
+    // La misma llave no se puede usar otra vez (ya está vinculada a ese pago).
+    try {
+      await apiRepR2.solicitar('PATCH', '/repartidor/entregas/$pedidoR2Id/confirmar', cuerpo: {
+        'cobro': {'monto': 7.25, 'metodo': 'transferencia', 'comprobante': 'TRX-E2E-R2', 'archivo': llave},
+      });
+      fail('Debió rechazar la segunda confirmación');
+    } on ApiError catch (e) {
+      expect(e.estado, 409);
+    }
   });
 
   test('limpieza: borra todo lo creado y deja la base como estaba', () async {

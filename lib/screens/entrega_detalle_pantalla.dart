@@ -5,11 +5,13 @@ import 'package:provider/provider.dart';
 import '../config/tema.dart';
 import '../models/api_error.dart';
 import '../models/entrega.dart';
+import '../models/foto_comprobante.dart';
 import '../services/entregas_servicio.dart';
 import '../services/formato.dart';
 import '../services/formato_monto.dart';
 import '../services/mensajes.dart';
 import '../services/ruta_controlador.dart';
+import '../services/selector_fotos.dart';
 import '../services/validaciones.dart';
 import '../widgets/mensaje_alerta.dart';
 import '../widgets/tarjeta_entrega.dart';
@@ -614,7 +616,9 @@ class _BotonAncho extends StatelessWidget {
 ///   que marcar "Recibí $X" para poder confirmar.
 /// - Crédito: el abono es opcional ("Registrar abono ahora"); su monto va de
 ///   0,01 hasta lo pendiente de este pedido.
-/// - Transferencia exige el número de comprobante.
+/// - Transferencia exige el número de comprobante y permite adjuntar una foto
+///   opcional (plan R2): se sube antes de confirmar; si la subida falla, la
+///   entrega no se confirma y el error sale junto a la foto.
 /// - Errores en línea sin enviar nada. Mientras se envía no se puede cerrar ni
 ///   volver a confirmar. Si falla (red, 409 del abono...) muestra el error y
 ///   conserva lo escrito.
@@ -641,6 +645,14 @@ class _DialogoConfirmarEntregaState extends State<DialogoConfirmarEntrega> {
   String _metodo = MetodoPago.efectivo;
   String? _errorMonto;
   String? _errorComprobante;
+  FotoComprobante? _foto;
+  String? _errorFoto;
+  bool _eligiendo = false;
+  SelectorFotos? _selector;
+
+  /// El de las pruebas (`Provider<SelectorFotos>`) o el de image_picker.
+  SelectorFotos get _selectorFotos =>
+      _selector ??= Provider.of<SelectorFotos?>(context, listen: false) ?? SelectorFotosImagePicker();
 
   bool get _contado => widget.nota.tipoPago == TipoPago.contado;
 
@@ -700,6 +712,7 @@ class _DialogoConfirmarEntregaState extends State<DialogoConfirmarEntrega> {
       montoCobro: monto,
       metodo: monto == null ? null : _metodo,
       comprobante: transferencia ? _comprobante.text.trim() : null,
+      foto: transferencia ? _foto : null,
     );
     if (!mounted) return;
     // Éxito, datos desactualizados o sesión vencida (mensaje null): lo
@@ -710,8 +723,131 @@ class _DialogoConfirmarEntregaState extends State<DialogoConfirmarEntrega> {
     }
     setState(() {
       _enviando = false;
-      _error = r.mensaje;
+      if (r.errorFoto) {
+        _errorFoto = r.mensaje;
+        if (r.quitarFoto) _foto = null;
+      } else {
+        _error = r.mensaje;
+      }
     });
+  }
+
+  /// Plan R2: "Adjuntar foto (opcional)": Cámara o Galería.
+  Future<void> _adjuntarFoto() async {
+    if (_enviando || _eligiendo) return;
+    final origen = await showModalBottomSheet<OrigenFoto>(
+      context: context,
+      builder: (hoja) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ListTile(
+              leading: const Icon(Icons.photo_camera_outlined),
+              title: const Text('Cámara'),
+              onTap: () => Navigator.of(hoja).pop(OrigenFoto.camara),
+            ),
+            ListTile(
+              leading: const Icon(Icons.photo_library_outlined),
+              title: const Text('Galería'),
+              onTap: () => Navigator.of(hoja).pop(OrigenFoto.galeria),
+            ),
+          ],
+        ),
+      ),
+    );
+    if (origen == null || !mounted) return;
+    setState(() => _eligiendo = true);
+    final r = await _selectorFotos.elegir(origen);
+    if (!mounted) return;
+    setState(() {
+      _eligiendo = false;
+      if (r.foto != null) {
+        _foto = r.foto;
+        _errorFoto = null;
+      } else if (r.error != null) {
+        _errorFoto = r.error;
+      }
+    });
+  }
+
+  void _quitarFoto() => setState(() {
+        _foto = null;
+        _errorFoto = null;
+      });
+
+  Widget _campoFoto() {
+    final foto = _foto;
+    final error = _errorFoto;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        const SizedBox(height: 12),
+        if (foto == null)
+          OutlinedButton.icon(
+            key: const ValueKey('boton-adjuntar-foto'),
+            style: OutlinedButton.styleFrom(minimumSize: const Size(48, 48)),
+            onPressed: _enviando || _eligiendo ? null : _adjuntarFoto,
+            icon: const Icon(Icons.add_a_photo_outlined),
+            label: const Text('Adjuntar foto (opcional)'),
+          )
+        else
+          Row(
+            key: const ValueKey('foto-elegida'),
+            children: [
+              // La etiqueta va afuera: se conserva aunque la imagen no se pueda dibujar.
+              Semantics(
+                image: true,
+                label: 'Miniatura de la foto del comprobante',
+                excludeSemantics: true,
+                child: ClipRRect(
+                  borderRadius: BorderRadius.circular(6),
+                  child: Image.memory(
+                    foto.bytes,
+                    width: 64,
+                    height: 64,
+                    fit: BoxFit.cover,
+                    errorBuilder: (_, _, _) => const SizedBox(
+                      width: 64,
+                      height: 64,
+                      child: Icon(Icons.image_outlined),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 12),
+              // Texto y "Quitar" uno debajo del otro: caben con letra grande.
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(foto.descripcion, style: EstilosTexto.cuerpo(tamano: 14)),
+                    TextButton(
+                      style: TextButton.styleFrom(
+                        minimumSize: const Size(48, 48),
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                      ),
+                      onPressed: _enviando ? null : _quitarFoto,
+                      child: Semantics(
+                        label: 'Quitar la foto del comprobante',
+                        excludeSemantics: true,
+                        child: const Text('Quitar'),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        if (error != null) ...[
+          const SizedBox(height: 6),
+          Text(
+            error,
+            key: const ValueKey('error-foto'),
+            style: EstilosTexto.cuerpo(tamano: 14, color: ColoresDistriGO.error),
+          ),
+        ],
+      ],
+    );
   }
 
   Widget _metodosPago() {
@@ -736,6 +872,10 @@ class _DialogoConfirmarEntregaState extends State<DialogoConfirmarEntrega> {
                     : (_) => setState(() {
                           _metodo = m;
                           _errorComprobante = null;
+                          if (m != MetodoPago.transferencia) {
+                            _foto = null;
+                            _errorFoto = null;
+                          }
                         }),
               ),
           ],
@@ -758,6 +898,7 @@ class _DialogoConfirmarEntregaState extends State<DialogoConfirmarEntrega> {
               if (_errorComprobante != null) setState(() => _errorComprobante = null);
             },
           ),
+          _campoFoto(),
         ],
       ],
     );
@@ -792,6 +933,10 @@ class _DialogoConfirmarEntregaState extends State<DialogoConfirmarEntrega> {
                   _abonar = v;
                   _errorMonto = null;
                   _errorComprobante = null;
+                  if (!v) {
+                    _foto = null;
+                    _errorFoto = null;
+                  }
                 }),
         title: Text('Registrar abono ahora', style: EstilosTexto.cuerpo(negrita: true)),
       ),
@@ -823,7 +968,8 @@ class _DialogoConfirmarEntregaState extends State<DialogoConfirmarEntrega> {
   @override
   Widget build(BuildContext context) {
     final n = widget.nota;
-    final puedeConfirmar = !_enviando && (!_contado || _recibido);
+    final subiendo = context.watch<RutaControlador>().estaSubiendo(n.pedidoId);
+    final puedeConfirmar = !_enviando && !_eligiendo && (!_contado || _recibido);
     return PopScope(
       canPop: !_enviando,
       child: AlertDialog(
@@ -868,7 +1014,21 @@ class _DialogoConfirmarEntregaState extends State<DialogoConfirmarEntrega> {
           FilledButton(
             style: FilledButton.styleFrom(minimumSize: const Size(48, 48)),
             onPressed: puedeConfirmar ? _confirmar : null,
-            child: _enviando
+            child: subiendo
+                ? const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2.5, color: Colors.white),
+                      ),
+                      SizedBox(width: 8),
+                      // En un teléfono angosto o con letra grande pasa a dos líneas.
+                      Flexible(child: Text('Subiendo comprobante…', textAlign: TextAlign.center)),
+                    ],
+                  )
+                : _enviando
                 ? Semantics(
                     label: 'Enviando confirmación',
                     child: const SizedBox(

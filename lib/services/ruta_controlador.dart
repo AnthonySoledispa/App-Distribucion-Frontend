@@ -7,6 +7,7 @@ import 'package:flutter/widgets.dart';
 
 import '../models/api_error.dart';
 import '../models/entrega.dart';
+import '../models/foto_comprobante.dart';
 import 'entregas_servicio.dart';
 import 'formato.dart';
 import 'mensajes.dart';
@@ -40,6 +41,8 @@ class ResultadoConfirmacion {
     this.nota,
     this.desactualizada = false,
     this.montoCobrado,
+    this.errorFoto = false,
+    this.quitarFoto = false,
   });
 
   /// Confirmada en esta petición.
@@ -58,6 +61,15 @@ class ResultadoConfirmacion {
   /// Cobro registrado con esta confirmación (solo si [exito] y se envió un
   /// cobro): el monto de este pedido, nunca un saldo de la tienda.
   final double? montoCobrado;
+
+  /// Plan R2: el error es de la foto del comprobante ([mensaje] va junto a la
+  /// foto, no abajo del diálogo). No se confirmó la entrega.
+  final bool errorFoto;
+
+  /// La foto ya no sirve (rechazada por el backend o el servidor no recibe
+  /// fotos): hay que quitarla o elegir otra. Si es false y [errorFoto], se
+  /// conserva para reintentar (red o almacenamiento caído).
+  final bool quitarFoto;
 }
 
 /// Estado de "Mi ruta de hoy".
@@ -90,6 +102,7 @@ class RutaControlador extends ChangeNotifier {
   Future<void>? _cargaEnCurso;
   Future<void>? _recargaEncolada;
   final Map<int, Future<ResultadoConfirmacion>> _confirmaciones = {};
+  final Set<int> _subiendo = {};
 
   EstadoRuta get estado => _estado;
 
@@ -112,6 +125,9 @@ class RutaControlador extends ChangeNotifier {
   bool get cargandoAlgo => _cargaEnCurso != null;
 
   bool estaConfirmando(int pedidoId) => _confirmaciones.containsKey(pedidoId);
+
+  /// Plan R2: se está subiendo la foto del comprobante de esa entrega.
+  bool estaSubiendo(int pedidoId) => _subiendo.contains(pedidoId);
 
   /// "1 de 3 entregadas" según el resumen del backend.
   String get progreso {
@@ -196,12 +212,17 @@ class RutaControlador extends ChangeNotifier {
   /// (RF-44): al contado, el total del pedido; a crédito, un abono opcional.
   /// Si ya se está confirmando esa misma entrega, devuelve el resultado de la
   /// petición en curso (no envía otra).
+  ///
+  /// Plan R2: con [foto] y cobro por transferencia, primero se sube la foto
+  /// (pedir URL y subir) y después se confirma con su llave en `cobro.archivo`.
+  /// Si la subida falla, la entrega NO se confirma.
   Future<ResultadoConfirmacion> confirmar(
     int pedidoId, {
     String? observacion,
     double? montoCobro,
     String? metodo,
     String? comprobante,
+    FotoComprobante? foto,
   }) {
     final enCurso = _confirmaciones[pedidoId];
     if (enCurso != null) return enCurso;
@@ -211,6 +232,7 @@ class RutaControlador extends ChangeNotifier {
       montoCobro: montoCobro,
       metodo: metodo,
       comprobante: comprobante,
+      foto: foto,
     ).whenComplete(() {
       _confirmaciones.remove(pedidoId);
       _avisar();
@@ -226,14 +248,27 @@ class RutaControlador extends ChangeNotifier {
     double? montoCobro,
     String? metodo,
     String? comprobante,
+    FotoComprobante? foto,
   }) async {
     try {
+      String? archivo;
+      if (foto != null && montoCobro != null && metodo == MetodoPago.transferencia) {
+        _subiendo.add(pedidoId);
+        _avisar();
+        try {
+          archivo = await _servicio.subirComprobante(pedidoId, foto);
+        } finally {
+          _subiendo.remove(pedidoId);
+          _avisar();
+        }
+      }
       final nota = await _servicio.confirmar(
         pedidoId,
         observacion: observacion,
         montoCobro: montoCobro,
         metodo: metodo,
         comprobante: comprobante,
+        archivo: archivo,
       );
       // Se recarga la lista: trae el estado nuevo y "Cobrado hoy" del backend.
       unawaited(_recargarDespues());
@@ -254,16 +289,44 @@ class RutaControlador extends ChangeNotifier {
       // diálogo queda abierto con el error y lo escrito.
       final desactualizada = e.codigo == 'ENTREGA_NO_CONFIRMABLE' ||
           e.codigo == 'ENTREGA_NO_ENCONTRADA' ||
-          e.codigo == 'ENTREGA_FUTURA';
+          e.codigo == 'ENTREGA_FUTURA' ||
+          e.codigo == 'COMPROBANTE_NO_PERMITIDO';
       if (desactualizada) unawaited(_recargarDespues());
+      final foto = _errorDeFoto(e);
       return ResultadoConfirmacion._(
         exito: false,
-        mensaje: Mensajes.deError(e),
+        mensaje: foto?.mensaje ?? Mensajes.deError(e),
         desactualizada: desactualizada,
+        errorFoto: foto != null,
+        quitarFoto: foto?.quitar ?? false,
       );
     } catch (_) {
       return const ResultadoConfirmacion._(exito: false, mensaje: Mensajes.inesperado);
     }
+  }
+
+  /// Plan R2: si el error es de la foto, su texto y si hay que quitarla.
+  /// Se conserva para reintentar si la subida falló o el almacenamiento está
+  /// caído; si el backend la rechazó (400 en `cobro.archivo`), ya estaba usada
+  /// o el servidor no recibe fotos, se quita.
+  static ({String mensaje, bool quitar})? _errorDeFoto(ApiError e) {
+    switch (e.codigo) {
+      case 'SUBIDA_FALLIDA':
+      case 'ALMACENAMIENTO_NO_DISPONIBLE':
+        return (mensaje: Mensajes.deError(e), quitar: false);
+      case 'ALMACENAMIENTO_NO_CONFIGURADO':
+      case 'COMPROBANTE_YA_USADO':
+        return (mensaje: Mensajes.deError(e), quitar: true);
+      case 'VALIDACION':
+        for (final err in e.errores) {
+          final campo = err['campo'] ?? '';
+          if (campo == 'cobro.archivo' || campo == 'tipo_mime' || campo == 'tamano_bytes') {
+            final texto = err['mensaje'] ?? '';
+            return (mensaje: texto.isNotEmpty ? texto : Mensajes.validacion, quitar: true);
+          }
+        }
+    }
+    return null;
   }
 
   void _descartarPorSesion() {

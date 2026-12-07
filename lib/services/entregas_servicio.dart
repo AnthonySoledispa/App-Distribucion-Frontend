@@ -1,5 +1,6 @@
 import '../models/api_error.dart';
 import '../models/entrega.dart';
+import '../models/foto_comprobante.dart';
 import 'api_cliente.dart';
 
 /// Llamadas del repartidor al backend (Módulos 5 y 6). Requieren sesión de repartidor.
@@ -23,9 +24,32 @@ class EntregasServicio {
     return _leer(() => NotaEntrega.fromJson(crudo as Map<String, dynamic>));
   }
 
+  /// Plan R2: sube la foto del comprobante de la entrega [pedidoId] y devuelve
+  /// su llave, que luego va en `cobro.archivo` al confirmar.
+  ///
+  /// 1. `POST /repartidor/entregas/:id/comprobante` con `{tipo_mime, tamano_bytes}`
+  ///    devuelve la URL firmada (5 minutos), el método y las cabeceras.
+  /// 2. `PUT` de los bytes a esa URL, sin token ([ApiCliente.subir]).
+  Future<String> subirComprobante(int pedidoId, FotoComprobante foto) async {
+    final crudo = await _api.solicitar(
+      'POST',
+      '/repartidor/entregas/$pedidoId/comprobante',
+      cuerpo: {'tipo_mime': foto.tipoMime, 'tamano_bytes': foto.tamano},
+    );
+    final (llave, url, cabeceras) = _leer(() {
+      final d = crudo as Map<String, dynamic>;
+      final c = (d['cabeceras'] as Map<String, dynamic>? ?? const {})
+          .map((k, v) => MapEntry(k, v.toString()));
+      return (d['llave'] as String, d['url_subida'] as String, c);
+    });
+    await _api.subir(url, foto.bytes, cabeceras);
+    return llave;
+  }
+
   /// Confirma la entrega y, si hay [montoCobro], registra su cobro (RF-44).
   ///
-  /// Cuerpo: `{observacion?, cobro?: {monto, metodo, comprobante?}}`. La
+  /// Cuerpo: `{observacion?, cobro?: {monto, metodo, comprobante?, archivo?}}`.
+  /// `archivo` es la llave de la foto ya subida (plan R2, solo con transferencia). La
   /// observación y el comprobante vacíos (o solo espacios) no se envían; `cobro`
   /// solo va si hay monto. En un pedido al contado quien llama envía siempre
   /// `montoCobro = total` (el backend lo exige). El monto se redondea a centavos.
@@ -35,6 +59,7 @@ class EntregasServicio {
     double? montoCobro,
     String? metodo,
     String? comprobante,
+    String? archivo,
   }) async {
     final obs = observacion?.trim() ?? '';
     final comp = comprobante?.trim() ?? '';
@@ -45,6 +70,7 @@ class EntregasServicio {
           'monto': (montoCobro * 100).round() / 100,
           'metodo': metodo ?? MetodoPago.efectivo,
           if (comp.isNotEmpty) 'comprobante': comp,
+          if (archivo != null && archivo.isNotEmpty) 'archivo': archivo,
         },
     };
     final crudo = await _api.solicitar(

@@ -160,7 +160,9 @@ Las pruebas de integración leen las credenciales `TEST_REPARTIDOR_*` y `TEST_AD
 | `test/services/formato_monto_test.dart` | U29: el monto no admite letras ni signos; un separador y 2 decimales |
 | `test/screens/cobro_entrega_pantalla_test.dart` | W20-W25 y W27: sección Cobro, "Recibí $X", abono, comprobante, 409, letra grande |
 | `test/screens/mi_ruta_cobro_test.dart`, `cobrado_hoy_test.dart` | W26: "Cobrado hoy" y chips Contado/Crédito; 360x640 sin desbordes |
-| `test/integracion/entregas_backend_test.dart` | I06, I07, TP-05, I08 (contrato del cobro sin saldo), I09 (403 en pagos y cuentas) e I10 (contado con cobro) contra el backend real |
+| `test/services/foto_comprobante_test.dart` | U30-U32 (plan R2): tipo de la foto por sus primeros bytes y 5 MB; pedir URL, subir sin token (`SUBIDA_FALLIDA`) y `cobro.archivo`; el controlador sube antes de confirmar y no confirma si la subida falla |
+| `test/screens/foto_comprobante_pantalla_test.dart` | W28-W30 (plan R2): "Adjuntar foto (opcional)" solo con Transferencia, Cámara o Galería, miniatura y Quitar; "Subiendo comprobante…"; error de subida sin confirmar y reintento; servidor sin almacenamiento; letra al 200 % |
+| `test/integracion/entregas_backend_test.dart` | I06, I07, TP-05, I08 (contrato del cobro sin saldo), I09 (403 en pagos y cuentas), I10 (contado con cobro) e I11 (plan R2: transferencia con foto, con R2 simulado y un segundo backend en el puerto 3122) contra el backend real |
 
 ### Alcance actual
 
@@ -189,6 +191,14 @@ Las pruebas de integración leen las credenciales `TEST_REPARTIDOR_*` y `TEST_AD
 4. **Confirmar a crédito:** el abono es opcional. Con **"Registrar abono ahora"** aparecen el monto ("Hasta $X (pendiente de este pedido)") y el método. El campo de monto solo admite números y un separador (coma o punto), con 2 decimales como máximo: "1a2,5x05" queda "12,50" y un texto con letras no cambia el campo. Un monto en 0 o mayor que lo pendiente se avisa en el campo, sin enviar nada.
 5. **Errores:** si el servidor responde 409 `ABONO_EXCEDE_SALDO` ("El monto supera lo pendiente de este pedido.") o falla la red, el diálogo sigue abierto con el mensaje y con lo escrito; no se puede enviar dos veces. Al confirmar bien, vuelve a Mi ruta con "Entrega confirmada y cobro de $X registrado." (o "Entrega confirmada." si es a crédito sin abono), y la lista se recarga con el estado y "Cobrado hoy" nuevos.
 6. En el panel web el pedido aparece *Entregado* y el pago en **Cobros → Pagos** (tipo *Contado* o *Abono*, cobrado por el repartidor). Un pago al contado de una entrega no se puede anular.
+
+**Foto del comprobante (plan R2):** con **Transferencia**, debajo del N.º de comprobante aparece **"Adjuntar foto (opcional)"**:
+- Ofrece **Cámara** (la app de cámara del teléfono) o **Galería** (en Android 13 o más, el selector de fotos del sistema, sin permiso de almacenamiento). La foto se reduce a 1600 px de ancho y calidad 80, y se acepta solo si sus primeros bytes son de un JPG o PNG y pesa hasta 5 MB. El PDF se adjunta solo desde el panel.
+- Se ve una miniatura con el tamaño y **Quitar**. Cambiar a Efectivo (o apagar el abono) quita la foto.
+- Al tocar **Confirmar**, el botón dice **"Subiendo comprobante…"**: la app pide al backend una URL firmada de 5 minutos, sube la foto directo al almacenamiento (Cloudflare R2, sin el token de la sesión) y después confirma con la llave en `cobro.archivo`. El backend revisa el contenido real antes de guardar el pago.
+- Si la subida falla (sin señal, URL vencida o almacenamiento caído), **la entrega no se confirma**: el error sale junto a la foto, que se conserva para reintentar o quitar. Si el servidor no tiene el almacenamiento configurado, rechazó la foto o ya estaba usada, la foto se quita y se puede confirmar sin ella.
+- La foto es opcional: el número de comprobante sigue siendo lo obligatorio. El administrador la ve con **"Ver comprobante"** en el panel.
+- **Prueba manual en el teléfono (M29):** con el backend apuntado a un bucket real (fase R2-6), confirme un pedido por transferencia con una foto tomada con la **Cámara** y otro con una de la **Galería**; en el panel, "Ver comprobante" debe abrir cada foto. Repita en modo avión: debe salir el error de subida y la entrega seguir pendiente.
 
 **Privacidad del saldo (D4):** la app **nunca** muestra ni recibe el saldo, el límite ni el crédito disponible de la tienda; solo el total y lo cobrado o pendiente **de este pedido** (por eso el texto dice siempre "de este pedido"). Lo comprueban I08 (ninguna clave de saldo, límite o crédito en la respuesta) y las pruebas de pantalla.
 
