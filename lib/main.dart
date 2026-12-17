@@ -11,7 +11,9 @@ import 'services/avisos_controlador.dart';
 import 'services/dispositivo_servicio.dart';
 import 'services/entregas_servicio.dart';
 import 'services/notificaciones_firebase.dart';
+import 'services/repartidor_servicio.dart';
 import 'services/sesion_controlador.dart';
+import 'services/ubicacion_servicio.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -45,6 +47,9 @@ void main() {
         ChangeNotifierProvider<AvisosControlador>.value(value: avisos),
         // Usa el mismo ApiCliente: un 401 de sesión inválida lo resuelve SesionControlador.
         Provider<EntregasServicio>.value(value: EntregasServicio(api)),
+        // Modulo 8: historial y sueldo del repartidor, y GPS del telefono (opcional).
+        Provider<RepartidorServicio>.value(value: RepartidorServicio(api)),
+        Provider<UbicacionServicio>.value(value: const UbicacionServicio()),
       ],
       child: const DistriGoApp(),
     ),

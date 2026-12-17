@@ -27,6 +27,9 @@ String _txt(Object? v) {
 
 String? _txtOpc(Object? v) => v is String && v.isNotEmpty ? v : null;
 
+/// Coordenada de la tienda (Modulo 8): number o null (sin ubicacion o backend anterior).
+double? _coord(Object? v) => v is num ? v.toDouble() : null;
+
 bool _bool(Object? v) {
   if (v is bool) return v;
   if (v is num) return v != 0;
@@ -159,6 +162,8 @@ class EntregaResumen {
     this.telefono,
     this.direccion,
     this.entregadoEn,
+    this.latitud,
+    this.longitud,
   });
 
   final int pedidoId;
@@ -179,8 +184,13 @@ class EntregaResumen {
   final int totalLineas;
   final DateTime? entregadoEn;
 
+  /// Ubicacion de la tienda (Modulo 8); null si el administrador no la marco.
+  final double? latitud;
+  final double? longitud;
+
   bool get entregada => estado == EstadoEntrega.entregado;
   bool get pendiente => estado == EstadoEntrega.despachado;
+  bool get tieneUbicacion => latitud != null && longitud != null;
 
   factory EntregaResumen.fromJson(Map<String, dynamic> j) => EntregaResumen(
     pedidoId: _int(j['pedido_id']),
@@ -198,6 +208,8 @@ class EntregaResumen {
     total: _dbl(j['total']),
     totalLineas: j['total_lineas'] == null ? 0 : _int(j['total_lineas']),
     entregadoEn: _instante(j['entregado_en']),
+    latitud: _coord(j['latitud']),
+    longitud: _coord(j['longitud']),
   );
 }
 
@@ -305,6 +317,8 @@ class NotaEntrega {
     this.telefono,
     this.direccion,
     this.cobro,
+    this.latitud,
+    this.longitud,
   });
 
   final int pedidoId;
@@ -332,7 +346,12 @@ class NotaEntrega {
   /// Cobro de esta entrega (M6). null = sin datos de cobro (backend anterior al M6).
   final CobroEntrega? cobro;
 
+  /// Ubicacion de la tienda (Modulo 8); null si no tiene.
+  final double? latitud;
+  final double? longitud;
+
   bool get entregada => estado == EstadoEntrega.entregado;
+  bool get tieneUbicacion => latitud != null && longitud != null;
 
   factory NotaEntrega.fromJson(Map<String, dynamic> j) {
     final c = _mapa(j['cabecera']);
@@ -356,6 +375,8 @@ class NotaEntrega {
       lineas: [for (final l in _lista(j['lineas'])) LineaNota.fromJson(_mapa(l))],
       confirmable: _bool(j['confirmable']),
       cobro: j['cobro'] == null ? null : CobroEntrega.fromJson(_mapa(j['cobro'])),
+      latitud: _coord(cli['latitud']),
+      longitud: _coord(cli['longitud']),
     );
   }
 }

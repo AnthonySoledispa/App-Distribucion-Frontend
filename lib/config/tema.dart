@@ -12,6 +12,9 @@ class ColoresDistriGO {
   static const error = Color(0xFF730505);
   static const fondo = Color(0xFFF5F7FA);
   static const texto = Color(0xFF333333);
+
+  /// Modulo 8: resalta la entrega actual (pin y tarjeta), como en el diseno de referencia.
+  static const amarillo = Color(0xFFFFC107);
 }
 
 /// Estilos de texto. Títulos: Archivo condensada. Texto: Public Sans.

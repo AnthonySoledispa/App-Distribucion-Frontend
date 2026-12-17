@@ -13,8 +13,11 @@ import '../services/mensajes.dart';
 import '../services/ruta_controlador.dart';
 import '../services/selector_fotos.dart';
 import '../services/validaciones.dart';
+import '../widgets/boton_como_llegar.dart';
+import '../widgets/mapa_entregas.dart';
 import '../widgets/mensaje_alerta.dart';
 import '../widgets/tarjeta_entrega.dart';
+import 'package:latlong2/latlong.dart';
 
 /// Detalle de una entrega con la nota completa (RF-38) y "Confirmar entrega"
 /// (RF-37). Requiere un [RutaControlador] en el árbol (el de Mi ruta de hoy):
@@ -205,6 +208,37 @@ class _EntregaDetallePantallaState extends State<EntregaDetallePantalla> {
       _Dato(icono: Icons.phone_outlined, etiqueta: 'Teléfono', valor: n.telefono!, copiable: true),
     if (n.direccion != null)
       _Dato(icono: Icons.place_outlined, etiqueta: 'Dirección', valor: n.direccion!),
+    // Modulo 8: mapa pequeño de la tienda y "Cómo llegar" (solo si falta entregar).
+    if (n.tieneUbicacion) ...[
+      const SizedBox(height: 6),
+      ClipRRect(
+        borderRadius: BorderRadius.circular(12),
+        child: SizedBox(
+          height: 160,
+          child: MapaEntregas(
+            interactivo: false,
+            paradas: [
+              ParadaMapa(
+                clave: n.pedidoId,
+                numero: 1,
+                punto: LatLng(n.latitud!, n.longitud!),
+                titulo: n.clienteNombre,
+                entregada: n.entregada,
+                destacada: !n.entregada,
+              ),
+            ],
+          ),
+        ),
+      ),
+    ],
+    if (!n.entregada && BotonComoLlegar.enlace(latitud: n.latitud, longitud: n.longitud, direccion: n.direccion) != null)
+      Padding(
+        padding: const EdgeInsets.only(top: 10, bottom: 8),
+        child: SizedBox(
+          width: double.infinity,
+          child: BotonComoLlegar(latitud: n.latitud, longitud: n.longitud, direccion: n.direccion, principal: false),
+        ),
+      ),
   ];
 }
 

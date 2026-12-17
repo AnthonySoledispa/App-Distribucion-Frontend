@@ -2,6 +2,9 @@
     <uses-permission android:name="android.permission.INTERNET"/>
     <!-- Plan Firebase: Android 13 o mas pide este permiso para mostrar avisos de nuevos pedidos y rutas. -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <!-- Modulo 8: ubicacion del repartidor en el mapa (solo con la app abierta; se pide al abrir la pestana Mapa). -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION"/>
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION"/>
     <application
         android:label="DistriGO"
         android:allowBackup="false"
@@ -44,6 +47,11 @@
         <intent>
             <action android:name="android.intent.action.PROCESS_TEXT"/>
             <data android:mimeType="text/plain"/>
+        </intent>
+        <!-- Modulo 8: "Como llegar" abre Google Maps o el navegador con un enlace https. -->
+        <intent>
+            <action android:name="android.intent.action.VIEW"/>
+            <data android:scheme="https"/>
         </intent>
     </queries>
 </manifest>

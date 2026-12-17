@@ -189,7 +189,9 @@ void main() {
   });
 
   testWidgets('W16 (CA-06, RF-37): confirmar con observación -> PATCH, vuelve a Mi ruta, SnackBar y lista actualizada', (t) async {
-    final (e, _) = await abrirApp(t);
+    // Modulo 8: pantalla alta (como W12) para ver a la vez el resumen y las dos tarjetas;
+    // la barra de pestañas y la tarjeta "Entrega actual" ocupan más alto.
+    final (e, _) = await abrirApp(t, h: 1400);
     expect(find.text('0 de 2 entregadas'), findsOneWidget);
     await abrirDetalle(t);
     final boton = find.widgetWithText(FilledButton, 'Confirmar entrega');

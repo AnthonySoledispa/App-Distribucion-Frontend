@@ -18,6 +18,24 @@ dependencies:
   image_picker: 1.2.4
   firebase_core: 5.2.0
   firebase_messaging: 17.1.0
+  # Modulo 8: mapa (OpenStreetMap, sin clave), GPS del telefono y abrir Google Maps para navegar.
+  flutter_map: 8.3.2
+  latlong2: 0.10.1
+  geolocator: 14.1.2
+  url_launcher: 6.3.3
+
+# Modulo 8: dependencias indirectas fijadas en versiones con 2 semanas o mas de publicadas (regla del proyecto).
+# Las versiones mas nuevas que elegia pub salieron hace menos de 2 semanas. Revisar despues del 24/12/2026.
+dependency_overrides:
+  geolocator_android: 5.2.1
+  geolocator_apple: 2.4.3
+  geolocator_platform_interface: 4.4.1
+  geolocator_web: 4.1.4
+  petitparser: 7.1.0
+  proj4dart: 3.0.0
+  url_launcher_windows: 3.1.6
+  uuid: 4.6.0
+  xml: 7.1.0
 
 dev_dependencies:
   flutter_test:

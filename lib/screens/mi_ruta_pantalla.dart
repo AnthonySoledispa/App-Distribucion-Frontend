@@ -2,15 +2,21 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../config/tema.dart';
+import '../models/entrega.dart';
 import '../services/avisos_controlador.dart';
 import '../services/entregas_servicio.dart';
 import '../services/formato.dart';
 import '../services/mensajes.dart';
 import '../services/ruta_controlador.dart';
 import '../services/sesion_controlador.dart';
+import '../widgets/boton_como_llegar.dart';
+import '../widgets/fila_botones.dart';
 import '../widgets/mensaje_alerta.dart';
 import '../widgets/tarjeta_entrega.dart';
 import 'entrega_detalle_pantalla.dart';
+import 'historial_pestana.dart';
+import 'mapa_pestana.dart';
+import 'perfil_pestana.dart';
 
 /// "Mi ruta de hoy" (RF-36): entregas de hoy y atrasadas, tal como las envía el
 /// backend. El controlador vive con la pantalla: al cerrar sesión se descarta
@@ -23,7 +29,7 @@ class MiRutaPantalla extends StatelessWidget {
     return ChangeNotifierProvider<RutaControlador>(
       create: (ctx) =>
           RutaControlador(servicio: ctx.read<EntregasServicio>())..cargar(),
-      child: const _EscuchaAvisos(child: _ContenidoMiRuta()),
+      child: const _EscuchaAvisos(child: _Pestanas()),
     );
   }
 }
@@ -91,12 +97,60 @@ class _EscuchaAvisosState extends State<_EscuchaAvisos> {
   Widget build(BuildContext context) => widget.child;
 }
 
-class _ContenidoMiRuta extends StatelessWidget {
-  const _ContenidoMiRuta();
+/// Modulo 8: pestañas de abajo Pedidos · Mapa · Historial · Perfil (diseño de referencia).
+/// Cada pestaña se construye la primera vez que se abre y luego se conserva (no vuelve
+/// a cargar al cambiar de pestaña). Pedidos y Mapa comparten el mismo RutaControlador.
+class _Pestanas extends StatefulWidget {
+  const _Pestanas();
 
-  /// Abre el detalle compartiendo este RutaControlador. Si se confirmó,
-  /// vuelve aquí con el texto de éxito (la lista ya se está recargando).
-  Future<void> _abrirEntrega(BuildContext context, int pedidoId) async {
+  @override
+  State<_Pestanas> createState() => _PestanasState();
+}
+
+class _PestanasState extends State<_Pestanas> {
+  int _actual = 0;
+  final _abiertas = <int>{0};
+
+  void _ir(int i) => setState(() {
+    _actual = i;
+    _abiertas.add(i);
+  });
+
+  Widget _pestana(int i) => switch (i) {
+    0 => const _ContenidoMiRuta(),
+    1 => MapaPestana(alVerEntrega: (id) => abrirEntrega(context, id)),
+    2 => const HistorialPestana(),
+    _ => PerfilPestana(alCerrarSesion: () => confirmarSalida(context)),
+  };
+
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      body: IndexedStack(
+        index: _actual,
+        children: [
+          for (var i = 0; i < 4; i++) _abiertas.contains(i) ? _pestana(i) : const SizedBox.shrink(),
+        ],
+      ),
+      bottomNavigationBar: NavigationBar(
+        height: 64,
+        selectedIndex: _actual,
+        onDestinationSelected: _ir,
+        destinations: const [
+          NavigationDestination(icon: Icon(Icons.inventory_2_outlined), selectedIcon: Icon(Icons.inventory_2), label: 'Pedidos'),
+          NavigationDestination(icon: Icon(Icons.map_outlined), selectedIcon: Icon(Icons.map), label: 'Mapa'),
+          NavigationDestination(icon: Icon(Icons.history), label: 'Historial'),
+          NavigationDestination(icon: Icon(Icons.person_outline), selectedIcon: Icon(Icons.person), label: 'Perfil'),
+        ],
+      ),
+    );
+  }
+}
+
+/// Abre el detalle compartiendo el RutaControlador de la pantalla. Si se confirmó,
+/// vuelve con el texto de éxito (la lista ya se está recargando).
+/// [alConfirmar] se llama si la entrega se confirmó (p. ej. para volver arriba de la lista).
+Future<void> abrirEntrega(BuildContext context, int pedidoId, {VoidCallback? alConfirmar}) async {
     final ruta = context.read<RutaControlador>();
     final mensaje = await Navigator.of(context).push<String>(
       MaterialPageRoute(
@@ -107,17 +161,40 @@ class _ContenidoMiRuta extends StatelessWidget {
       ),
     );
     if (mensaje == null || !context.mounted) return;
+    alConfirmar?.call();
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(SnackBar(content: Text(mensaje)));
   }
 
-  Future<void> _confirmarSalida(BuildContext context) {
-    return showDialog<void>(
-      context: context,
-      useRootNavigator: false,
-      builder: (_) => const _DialogoSalida(),
-    );
+Future<void> confirmarSalida(BuildContext context) {
+  return showDialog<void>(
+    context: context,
+    useRootNavigator: false,
+    builder: (_) => const _DialogoSalida(),
+  );
+}
+
+class _ContenidoMiRuta extends StatefulWidget {
+  const _ContenidoMiRuta();
+
+  @override
+  State<_ContenidoMiRuta> createState() => _ContenidoMiRutaState();
+}
+
+class _ContenidoMiRutaState extends State<_ContenidoMiRuta> {
+  final _lista = ScrollController();
+
+  @override
+  void dispose() {
+    _lista.dispose();
+    super.dispose();
+  }
+
+  /// Modulo 8: tras confirmar, vuelve arriba para que se vea el avance ("X de Y entregadas")
+  /// y la nueva entrega actual (la tarjeta resaltada es alta y deja la lista desplazada).
+  void _volverArriba() {
+    if (_lista.hasClients) _lista.jumpTo(0);
   }
 
   @override
@@ -134,7 +211,7 @@ class _ContenidoMiRuta extends StatelessWidget {
           IconButton(
             tooltip: 'Cerrar sesión',
             icon: const Icon(Icons.logout),
-            onPressed: () => _confirmarSalida(context),
+            onPressed: () => confirmarSalida(context),
           ),
         ],
       ),
@@ -142,6 +219,7 @@ class _ContenidoMiRuta extends StatelessWidget {
         child: RefreshIndicator(
           onRefresh: c.refrescar,
           child: ListView(
+            controller: _lista,
             // Siempre desplazable para que "deslizar para actualizar" funcione
             // también con la lista vacía o con error.
             physics: const AlwaysScrollableScrollPhysics(),
@@ -176,6 +254,7 @@ class _ContenidoMiRuta extends StatelessWidget {
       case EstadoRuta.vacio:
       case EstadoRuta.listo:
         final r = c.ruta!;
+        final actual = MapaPestana.entregaActual(r.entregas);
         return [
           _Resumen(controlador: c),
           if (c.avisoRefresco != null) ...[
@@ -186,15 +265,84 @@ class _ContenidoMiRuta extends StatelessWidget {
           if (r.vacia)
             const _SinEntregas()
           else
+            // Modulo 8: la primera pendiente va resaltada como "Entrega actual" con
+            // "Cómo llegar"; las demás siguen en el orden del backend bajo "Siguientes".
             for (final e in r.entregas) ...[
-              TarjetaEntrega(
-                entrega: e,
-                alTocar: () => _abrirEntrega(context, e.pedidoId),
-              ),
+              if (identical(e, actual))
+                _EntregaActual(entrega: e, alVer: () => abrirEntrega(context, e.pedidoId, alConfirmar: _volverArriba))
+              else
+                TarjetaEntrega(
+                  entrega: e,
+                  alTocar: () => abrirEntrega(context, e.pedidoId, alConfirmar: _volverArriba),
+                ),
               const SizedBox(height: 12),
+              if (identical(e, actual) && r.entregas.last != e) ...[
+                Semantics(
+                  header: true,
+                  child: Text('Siguientes', style: EstilosTexto.titulo(tamano: 18)),
+                ),
+                const SizedBox(height: 8),
+              ],
             ],
         ];
     }
+  }
+}
+
+/// Modulo 8: la entrega que toca ahora, resaltada en amarillo, con "Cómo llegar"
+/// (Google Maps) y "Ver entrega" (detalle y confirmación, sin cambios).
+class _EntregaActual extends StatelessWidget {
+  const _EntregaActual({required this.entrega, required this.alVer});
+
+  final EntregaResumen entrega;
+  final VoidCallback alVer;
+
+  @override
+  Widget build(BuildContext context) {
+    final e = entrega;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 12),
+      decoration: BoxDecoration(
+        color: ColoresDistriGO.amarillo.withValues(alpha: 0.18),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: ColoresDistriGO.amarillo, width: 2),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              const Icon(Icons.navigation, size: 18, color: ColoresDistriGO.principal),
+              const SizedBox(width: 6),
+              Flexible(
+                child: Semantics(
+                  header: true,
+                  child: Text(
+                    'Entrega actual',
+                    style: EstilosTexto.cuerpo(tamano: 14, negrita: true, color: ColoresDistriGO.principal),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          // Nodo propio: el lector lee la tarjeta igual que en la lista (sin mezclarla con el título).
+          Semantics(container: true, child: TarjetaEntrega(entrega: e, alTocar: alVer)),
+          const SizedBox(height: 10),
+          FilaBotones(
+            botones: [
+              if (BotonComoLlegar.enlace(latitud: e.latitud, longitud: e.longitud, direccion: e.direccion) != null)
+                BotonComoLlegar(latitud: e.latitud, longitud: e.longitud, direccion: e.direccion),
+              OutlinedButton(
+                style: OutlinedButton.styleFrom(minimumSize: const Size(48, 48), backgroundColor: Colors.white),
+                onPressed: alVer,
+                child: const Text('Ver entrega'),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
   }
 }
 
