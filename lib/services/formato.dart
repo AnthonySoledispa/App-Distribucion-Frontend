@@ -21,6 +21,37 @@ abstract final class Formato {
     return '${_dos(d.day)}/${_dos(d.month)}/${d.year} ${_dos(d.hour)}:${_dos(d.minute)}';
   }
 
+  static const _meses = [
+    'enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio',
+    'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre',
+  ];
+
+  /// Instante -> 'hh:mm' en la hora del negocio.
+  static String hora(DateTime instante) {
+    final d = instante.toUtc().add(_desfaseNegocio);
+    return '${_dos(d.hour)}:${_dos(d.minute)}';
+  }
+
+  /// Instante -> '21 de diciembre de 2026 a las 19:24' en la hora del negocio.
+  static String fechaHoraLarga(DateTime instante) {
+    final d = instante.toUtc().add(_desfaseNegocio);
+    return '${d.day} de ${_meses[d.month - 1]} de ${d.year} a las ${_dos(d.hour)}:${_dos(d.minute)}';
+  }
+
+  /// 'YYYY-MM-DD' -> '21 de diciembre de 2026'. Si no es una fecha, la devuelve igual.
+  static String fechaLarga(String iso) {
+    final m = RegExp(r'^(\d{4})-(\d{2})-(\d{2})').firstMatch(iso);
+    if (m == null) return iso;
+    return '${int.parse(m[3]!)} de ${_meses[int.parse(m[2]!) - 1]} de ${m[1]}';
+  }
+
+  /// 'YYYY-MM-DD' -> 'dd/mm'. Si no es una fecha, la devuelve igual.
+  static String diaMes(String iso) {
+    final m = RegExp(r'^(\d{4})-(\d{2})-(\d{2})').firstMatch(iso);
+    if (m == null) return iso;
+    return '${m[3]}/${m[2]}';
+  }
+
   /// 12.5 -> '$12,50'; 1234.5 -> '$1.234,50'; -3 -> '-$3,00'.
   static String dinero(double valor) {
     final centavos = (valor.abs() * 100).round();

@@ -16,6 +16,7 @@ import '../services/validaciones.dart';
 import '../widgets/boton_como_llegar.dart';
 import '../widgets/mapa_entregas.dart';
 import '../widgets/mensaje_alerta.dart';
+import '../widgets/seguimiento_entrega.dart';
 import '../widgets/tarjeta_entrega.dart';
 import 'package:latlong2/latlong.dart';
 
@@ -185,6 +186,8 @@ class _EntregaDetallePantallaState extends State<EntregaDetallePantalla> {
             const SizedBox(height: 16),
           ],
           _Cabecera(nota: n),
+          const SizedBox(height: 16),
+          SeguimientoEntrega(nota: n),
           const SizedBox(height: 16),
           _Seccion(titulo: 'Tienda', hijos: _datosTienda(n)),
           const SizedBox(height: 16),
